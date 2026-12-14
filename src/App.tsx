@@ -8,7 +8,7 @@ import {
   LayoutDashboard, Tag, Play, Eye, BrainCircuit, Zap, Lightbulb,
   BookMarked, Image as ImageIcon, ZoomIn, Wand2,
   Award, X, Edit3, Grid, LogOut, Mail, BarChart3, Check,
-  ArrowRight, Users, Target, HelpCircle
+  ArrowRight, Users, Target, HelpCircle, Maximize2, Minimize2
 } from 'lucide-react';
 
 // ==========================================
@@ -1907,6 +1907,29 @@ export default function App() {
     setTimeout(() => setToast(null), 3400);
   };
 
+  // --- Mode Layar Penuh (Browser Fullscreen API) ---
+  const [isFullscreen, setIsFullscreen] = useState(false);
+
+  useEffect(() => {
+    const handleFsChange = () => {
+      setIsFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', handleFsChange);
+    return () => document.removeEventListener('fullscreenchange', handleFsChange);
+  }, []);
+
+  const toggleFullscreen = async () => {
+    try {
+      if (!document.fullscreenElement) {
+        await document.documentElement.requestFullscreen();
+      } else if (document.exitFullscreen) {
+        await document.exitFullscreen();
+      }
+    } catch (err) {
+      showToast('Buka website di tab baru atau tekan F11 untuk mode layar penuh.', 'error');
+    }
+  };
+
   // ==========================================
   // INTEGRASI LOGIN GMAIL (GOOGLE IDENTITY SERVICES + INTERACTIVE GMAIL CHOOSER)
   // ==========================================
@@ -2675,7 +2698,21 @@ Tuliskan: 1) Bagian yang perlu diperbaiki, 2) Prioritas latihan 3 hari ke depan,
   // 13. RENDER ANTARMUKA (GAYA REKRUTMENCPNS.ID/TRYOUT + LOGIN GMAIL)
   // ==========================================
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-800 flex flex-col font-sans">
+    <div className="min-h-screen w-full bg-slate-50 text-slate-800 flex flex-col font-sans">
+      {/* Reset paksa pembatas lebar bawaan Vite / StackBlitz (#root & body) agar 100% layar penuh */}
+      <style>{`
+        html, body, #root {
+          width: 100% !important;
+          max-width: 100% !important;
+          min-height: 100vh !important;
+          margin: 0 !important;
+          padding: 0 !important;
+          display: block !important;
+          text-align: left !important;
+          overflow-x: hidden;
+        }
+      `}</style>
+
       {/* NOTIFIKASI SINGKAT (TOAST) */}
       {toast && (
         <div className="fixed bottom-5 right-5 z-50 max-w-sm">
@@ -2719,8 +2756,8 @@ Tuliskan: 1) Bagian yang perlu diperbaiki, 2) Prioritas latihan 3 hari ke depan,
       )}
 
       {/* NAVBAR PROFESIONAL GAYA REKRUTMENCPNS.ID */}
-      <header className="bg-white/95 backdrop-blur-md border-b border-slate-200/90 sticky top-0 z-40">
-        <div className="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between gap-3">
+      <header className="bg-white/95 backdrop-blur-md border-b border-slate-200/90 sticky top-0 z-40 w-full">
+        <div className="w-full px-4 sm:px-6 lg:px-10 h-16 flex items-center justify-between gap-3">
           {/* Brand Logo (Klik 5x untuk membuka PIN Admin rahasia) */}
           <div
             onClick={() => {
@@ -2906,6 +2943,16 @@ Tuliskan: 1) Bagian yang perlu diperbaiki, 2) Prioritas latihan 3 hari ke depan,
                 </div>
               )}
 
+              {/* Tombol Mode Layar Penuh (Fullscreen) */}
+              <button
+                onClick={toggleFullscreen}
+                title={isFullscreen ? 'Keluar dari Layar Penuh' : 'Aktifkan Layar Penuh'}
+                className="p-2 sm:px-3 sm:py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
+              >
+                {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+                <span className="hidden xl:inline">{isFullscreen ? 'Layar Normal' : 'Layar Penuh'}</span>
+              </button>
+
               {/* Tombol Switch Admin HANYA MUNCUL jika pemilik sudah memasukkan PIN */}
               {isAdminUnlocked && (
                 <div className="flex items-center gap-1 pl-2 border-l border-slate-200">
@@ -2944,6 +2991,15 @@ Tuliskan: 1) Bagian yang perlu diperbaiki, 2) Prioritas latihan 3 hari ke depan,
           ) : (
             /* Header Fokus Saat Ujian Berlangsung */
             <div className="flex items-center gap-2">
+              <button
+                onClick={toggleFullscreen}
+                title={isFullscreen ? 'Keluar dari Layar Penuh' : 'Mode Layar Penuh CAT'}
+                className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer"
+              >
+                {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+                <span className="hidden sm:inline">{isFullscreen ? 'Layar Normal' : 'Layar Penuh'}</span>
+              </button>
+
               <div className={`px-3 py-1.5 rounded-xl font-mono font-bold text-sm sm:text-base flex items-center gap-1.5 ${
                 remainingSec < 300
                   ? 'bg-rose-100 text-rose-700 animate-pulse'
@@ -3046,7 +3102,7 @@ Tuliskan: 1) Bagian yang perlu diperbaiki, 2) Prioritas latihan 3 hari ke depan,
       )}
 
       {/* KONTEN UTAMA */}
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 py-6 sm:py-8">
+      <main className="flex-1 w-full px-4 sm:px-6 lg:px-10 py-5 sm:py-7">
 
         {/* ====================================================
             1. HOMEPAGE & HALAMAN TRYOUT GAYA REKRUTMENCPNS.ID/TRYOUT
@@ -3068,7 +3124,7 @@ Tuliskan: 1) Bagian yang perlu diperbaiki, 2) Prioritas latihan 3 hari ke depan,
                     Ukur Kesiapan & Tembus <span className="text-blue-600">Passing Grade SKD CPNS</span> Lebih Terukur
                   </h1>
 
-                  <p className="text-sm sm:text-base text-slate-600 leading-relaxed max-w-xl">
+                  <p className="text-sm sm:text-base text-slate-600 leading-relaxed max-w-3xl">
                     Biasakan diri dengan tekanan waktu <strong>54 detik per soal</strong> melalui simulasi 110 soal HOTS terkurasi (TWK, TIU Figural, TKP), perangkingan nasional, dan grafik analisis kelemahan otomatis.
                   </p>
 
@@ -3549,7 +3605,7 @@ Tuliskan: 1) Bagian yang perlu diperbaiki, 2) Prioritas latihan 3 hari ke depan,
             </section>
 
             {/* E. PERTANYAAN UMUM (FAQ RINGKAS) */}
-            <section className="max-w-3xl mx-auto space-y-4">
+            <section className="w-full space-y-4">
               <h2 className="text-lg sm:text-xl font-extrabold text-slate-900 text-center">
                 Pertanyaan yang Sering Diajukan
               </h2>
@@ -3711,7 +3767,7 @@ Tuliskan: 1) Bagian yang perlu diperbaiki, 2) Prioritas latihan 3 hari ke depan,
 
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
                 {/* Kartu Soal Utama */}
-                <div className="lg:col-span-8 bg-white rounded-2xl border border-slate-200 overflow-hidden">
+                <div className="lg:col-span-9 bg-white rounded-2xl border border-slate-200 overflow-hidden flex flex-col min-h-[calc(100vh-7.5rem)]">
                   {/* Info Nomor & Kategori */}
                   <div className="px-5 py-3.5 border-b border-slate-100 flex flex-wrap items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
@@ -3741,7 +3797,7 @@ Tuliskan: 1) Bagian yang perlu diperbaiki, 2) Prioritas latihan 3 hari ke depan,
                   </div>
 
                   {/* Isi Pertanyaan */}
-                  <div className="p-5 sm:p-7 space-y-5">
+                  <div className="p-5 sm:p-7 space-y-5 flex-1">
                     <p className="text-sm sm:text-base text-slate-800 leading-relaxed whitespace-pre-line">
                       {currentQ.text}
                     </p>
@@ -3904,7 +3960,7 @@ Tuliskan: 1) Bagian yang perlu diperbaiki, 2) Prioritas latihan 3 hari ke depan,
                 </div>
 
                 {/* Sidebar Daftar Nomor (Desktop) */}
-                <div className="hidden lg:block lg:col-span-4 bg-white rounded-2xl border border-slate-200 p-5 sticky top-20">
+                <div className="hidden lg:block lg:col-span-3 bg-white rounded-2xl border border-slate-200 p-5 sticky top-20">
                   {renderNumberNavigator()}
                 </div>
               </div>
@@ -3936,7 +3992,7 @@ Tuliskan: 1) Bagian yang perlu diperbaiki, 2) Prioritas latihan 3 hari ke depan,
             3. HASIL SKOR & GRAFIK ANALISIS KELEMAHAN
            ==================================================== */}
         {role === 'peserta' && activeView === 'result' && lastResult && (
-          <div className="max-w-4xl mx-auto space-y-6">
+          <div className="w-full space-y-6">
             <div className="bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 space-y-6">
               <div className="text-center space-y-3">
                 <span className={`inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-xs font-bold ${
@@ -4308,7 +4364,7 @@ Tuliskan: 1) Bagian yang perlu diperbaiki, 2) Prioritas latihan 3 hari ke depan,
             6. HALAMAN REFERRAL & KUPON DISKON
            ==================================================== */}
         {role === 'peserta' && activeView === 'affiliate' && (
-          <div className="max-w-2xl mx-auto bg-white rounded-2xl border border-slate-200 p-6 space-y-5">
+          <div className="w-full bg-white rounded-2xl border border-slate-200 p-6 sm:p-8 space-y-5">
             <div>
               <h2 className="text-lg font-extrabold text-slate-900">Ajak Teman & Dapat Komisi</h2>
               <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
@@ -4373,8 +4429,8 @@ Tuliskan: 1) Bagian yang perlu diperbaiki, 2) Prioritas latihan 3 hari ke depan,
 
       {/* FOOTER BERSIH (Disembunyikan saat ujian berjalan) */}
       {activeView !== 'exam' && (
-        <footer className="bg-white border-t border-slate-200 mt-10">
-          <div className="max-w-6xl mx-auto px-4 py-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
+        <footer className="bg-white border-t border-slate-200 mt-10 w-full">
+          <div className="w-full px-4 sm:px-6 lg:px-10 py-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500">
             <div className="flex items-center gap-2">
               <span className="font-extrabold text-slate-800">GarudaASN</span>
               <span>• Platform Simulasi Tryout SKD CAT CPNS Terintegrasi</span>
