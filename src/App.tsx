@@ -8,7 +8,8 @@ import {
   LayoutDashboard, Tag, Play, Eye, BrainCircuit, Zap, Lightbulb,
   BookMarked, Image as ImageIcon, ZoomIn, Wand2,
   Award, X, Edit3, Grid, LogOut, Mail, BarChart3, Check,
-  ArrowRight, Users, Target, HelpCircle, Maximize2, Minimize2
+  ArrowRight, Users, Target, HelpCircle, Maximize2, Minimize2,
+  Search, Download, FileText, Database, Save
 } from 'lucide-react';
 
 // ==========================================
@@ -1728,8 +1729,19 @@ export default function App() {
     TRANSACTIONS: 'garuda_asn_tx_v3',
     ACTIVE_EXAM: 'garuda_asn_active_exam_v3',
     LAST_RESULT: 'garuda_asn_last_result_v3',
-    ADMIN_PIN: 'garuda_asn_pin_v3'
+    ADMIN_PIN: 'garuda_asn_pin_v3',
+    API_URL: 'garuda_asn_api_url_v3'
   };
+
+  // --- URL API Database Server (Opsional untuk Hostinger MySQL) ---
+  const [hostingerApiUrl, setHostingerApiUrl] = useState(() => {
+    try {
+      const envUrl = (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.VITE_API_URL) || '';
+      return localStorage.getItem(STORAGE_KEYS.API_URL) || envUrl;
+    } catch (e) {
+      return '';
+    }
+  });
 
   // --- State Autentikasi Gmail / Google ---
   const [authUser, setAuthUser] = useState(() => {
@@ -1892,6 +1904,43 @@ export default function App() {
       if (params.get('admin') === '1') setShowAdminLogin(true);
     } catch (e) {}
   }, []);
+
+  // Pintasan Keyboard Admin (Ctrl + Shift + A atau Cmd + Shift + A)
+  useEffect(() => {
+    const handleKeyShortcut = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && e.key.toLowerCase() === 'a') {
+        e.preventDefault();
+        if (activeView === 'exam') return;
+        if (isAdminUnlocked) {
+          setRole('admin');
+          setActiveView('admin');
+        } else {
+          setShowAdminLogin(true);
+        }
+      }
+    };
+    window.addEventListener('keydown', handleKeyShortcut);
+    return () => window.removeEventListener('keydown', handleKeyShortcut);
+  }, [isAdminUnlocked, activeView]);
+
+  // Sinkronisasi Data Paket & Soal dari Database Server (Jika URL API Hostinger Diisi)
+  useEffect(() => {
+    if (!hostingerApiUrl) return;
+    let cancelled = false;
+    (async () => {
+      try {
+        const sep = hostingerApiUrl.includes('?') ? '&' : '?';
+        const res = await fetch(`${hostingerApiUrl}${sep}action=bootstrap`);
+        if (!res.ok) return;
+        const data = await res.json();
+        if (cancelled || !data?.ok) return;
+        if (Array.isArray(data.packages) && data.packages.length > 0) setPackages(data.packages);
+        if (Array.isArray(data.coupons) && data.coupons.length > 0) setCoupons(data.coupons);
+        if (Array.isArray(data.leaderboard) && data.leaderboard.length > 0) setLeaderboard(data.leaderboard);
+      } catch (e) {}
+    })();
+    return () => { cancelled = true; };
+  }, [hostingerApiUrl]);
 
   // --- UI States ---
   const [isEditingName, setIsEditingName] = useState(false);
@@ -4419,6 +4468,11 @@ Tuliskan: 1) Bagian yang perlu diperbaiki, 2) Prioritas latihan 3 hari ke depan,
               setRequireGmailLogin(val);
               try { localStorage.setItem(STORAGE_KEYS.REQUIRE_GMAIL, JSON.stringify(val)); } catch (e) {}
             }}
+            hostingerApiUrl={hostingerApiUrl}
+            setHostingerApiUrl={(url) => {
+              setHostingerApiUrl(url);
+              try { localStorage.setItem(STORAGE_KEYS.API_URL, url); } catch (e) {}
+            }}
             showToast={showToast}
             onZoom={setZoomModal}
             formatRupiah={formatRupiah}
@@ -4745,6 +4799,8 @@ Tuliskan: 1) Bagian yang perlu diperbaiki, 2) Prioritas latihan 3 hari ke depan,
 // ==========================================
 // 14. TEMPLATE JSON & PANEL ADMIN CMS (DENGAN FITUR EDIT SOAL & GOOGLE OAUTH)
 // ==========================================
+// 14. STUDIO INPUT SOAL & PANEL ADMIN CMS LENGKAP
+// ==========================================
 const READY_IMPORT_JSON_TEMPLATE = [
   {
     category: "TWK",
@@ -4770,6 +4826,237 @@ const READY_IMPORT_JSON_TEMPLATE = [
   }
 ];
 
+const QUICK_PASTE_SAMPLE_TEXT = `[TWK - Pilar Negara]
+Apabila terjadi sengketa kewenangan konstitusional antarlembaga negara yang kewenangannya diberikan oleh UUD NRI Tahun 1945, lembaga yang berwenang memutus pada tingkat pertama dan terakhir adalah...
+A. Mahkamah Agung (MA)
+B. Mahkamah Konstitusi (MK)
+C. Majelis Permusyawaratan Rakyat (MPR)
+D. Komisi Yudisial (KY)
+E. Pengadilan Tata Usaha Negara (PTUN)
+Kunci: B
+Trik: Ingat Pasal 24C ayat (1) UUD 1945 tentang 4 kewenangan utama MK.
+Pembahasan: Sesuai Pasal 24C ayat (1) UUD 1945, Mahkamah Konstitusi berwenang memutus sengketa kewenangan lembaga negara yang kewenangannya diberikan oleh UUD.
+
+[TKP - Pelayanan Publik]
+Saat loket pelayanan hampir tutup, seorang warga lansia datang membawa berkas yang masih kurang satu fotokopi dokumen pengantar. Sikap Anda adalah...
+A. Menjelaskan kekurangan berkas secara santun, menuliskan daftar syaratnya dengan jelas, dan membantu mengarahkan prosedur daring agar beliau tidak bolak-balik.
+B. Meminta petugas keamanan menjelaskan syarat yang kurang kepada warga tersebut.
+C. Memberitahu berkas belum lengkap dan menunjuk papan pengumuman di dinding.
+D. Langsung meloloskan permohonan tanpa syarat wajib karena merasa kasihan.
+E. Menutup loket segera karena jam pelayanan sudah berakhir.
+Skor: A=5, B=4, C=3, D=2, E=1
+Trik: Pelayanan Publik TKP wajib empatik & solutif namun tetap patuh SOP.
+Pembahasan: Opsi A memperoleh 5 poin karena melayani dengan empati tuntas tanpa melanggar aturan syarat sah dokumen.`;
+
+const SUBTOPIC_PRESETS = {
+  TWK: ['Nasionalisme', 'Integritas Antikorupsi', 'Bela Negara', 'Pilar Negara (UUD 1945 & Pancasila)', 'Bhinneka Tunggal Ika', 'Bahasa Indonesia (Kalimat Efektif & KBBI)'],
+  TIU: ['Verbal — Analogi', 'Penalaran Logis (Silogisme)', 'Penalaran Analitis', 'Numerik — Deret Angka', 'Numerik — Perbandingan P vs Q', 'Numerik — Soal Cerita', 'Figural — Gambar & Pola'],
+  TKP: ['Pelayanan Publik', 'Jejaring Kerja', 'Sosial Budaya', 'Teknologi Informasi & Komunikasi (TIK)', 'Profesionalisme', 'Anti-Radikalisme']
+};
+
+// Parser Teks Soal dari Microsoft Word / Google Docs / WhatsApp
+function parsePlainTextQuestions(rawText, fallbackCategory = 'TWK') {
+  if (!rawText || !rawText.trim()) return [];
+  const normalized = rawText.replace(/\r\n/g, '\n').trim();
+  const blocks = normalized.split(/\n\s*\n(?=\[|\d+[\.\)]\s|Soal\s+\d+|Pertanyaan\s*:)/i);
+
+  const finalBlocks = blocks.length === 1 && normalized.includes('\n---\n')
+    ? normalized.split(/\n-{3,}\n/)
+    : blocks;
+
+  const parsedList = [];
+
+  finalBlocks.forEach((block, bIdx) => {
+    const lines = block.split('\n').map(l => l.trim()).filter(Boolean);
+    if (lines.length < 6) return;
+
+    let category = fallbackCategory;
+    let subtopic = `${fallbackCategory} Standar BKN`;
+    let startLine = 0;
+
+    // Cek header [TWK - Subtopik]
+    const headerMatch = lines[0].match(/^\[(TWK|TIU|TKP)(?:\s*[-–:|]\s*(.+))?\]$/i);
+    if (headerMatch) {
+      category = headerMatch[1].toUpperCase();
+      if (headerMatch[2]) subtopic = headerMatch[2].trim();
+      startLine = 1;
+    }
+
+    const stemLines = [];
+    const optMap = { A: '', B: '', C: '', D: '', E: '' };
+    let currentOptKey = null;
+    let answerKey = 'A';
+    let tkpScoreMap = null;
+    let keyConcept = '';
+    let correctReason = '';
+
+    for (let i = startLine; i < lines.length; i++) {
+      const line = lines[i];
+
+      const kunciMatch = line.match(/^(?:Kunci(?:\s*Jawaban)?|Jawaban(?:\s*Benar)?)\s*[:=]\s*([A-E])\b/i);
+      if (kunciMatch) {
+        answerKey = kunciMatch[1].toUpperCase();
+        currentOptKey = null;
+        continue;
+      }
+
+      const skorMatch = line.match(/^(?:Skor(?:\s*TKP)?|Bobot|Poin)\s*[:=]\s*(.+)$/i);
+      if (skorMatch) {
+        category = 'TKP';
+        tkpScoreMap = { A: 1, B: 2, C: 3, D: 4, E: 5 };
+        const pairs = skorMatch[1].matchAll(/([A-E])\s*[=:]\s*([1-5])/gi);
+        for (const p of pairs) {
+          tkpScoreMap[p[1].toUpperCase()] = Number(p[2]);
+        }
+        currentOptKey = null;
+        continue;
+      }
+
+      const trikMatch = line.match(/^(?:Trik(?:\s*Cepat)?|Konsep(?:\s*Kunci)?|Inti)\s*[:=]\s*(.+)$/i);
+      if (trikMatch) {
+        keyConcept = trikMatch[1].trim();
+        currentOptKey = null;
+        continue;
+      }
+
+      const bahasMatch = line.match(/^(?:Pembahasan|Alasan|Penjelasan)\s*[:=]\s*(.+)$/i);
+      if (bahasMatch) {
+        correctReason = bahasMatch[1].trim();
+        currentOptKey = null;
+        continue;
+      }
+
+      const optMatch = line.match(/^([A-E])[\.\)\-]\s*(.+)$/);
+      if (optMatch) {
+        const k = optMatch[1].toUpperCase();
+        optMap[k] = optMatch[2].trim();
+        currentOptKey = k;
+        continue;
+      }
+
+      if (currentOptKey) {
+        optMap[currentOptKey] += ' ' + line;
+      } else {
+        const cleanedStem = i === startLine ? line.replace(/^(?:Soal\s*\d*[\.\):]\s*|\d+[\.\)]\s*)/i, '') : line;
+        stemLines.push(cleanedStem);
+      }
+    }
+
+    const questionText = stemLines.join('\n').trim();
+    const hasOptions = ['A', 'B', 'C', 'D', 'E'].every(k => optMap[k]);
+    if (!questionText || !hasOptions) return;
+
+    const options = ['A', 'B', 'C', 'D', 'E'].map((k, idx) => ({
+      key: k,
+      text: optMap[k],
+      score: category === 'TKP'
+        ? (tkpScoreMap ? Number(tkpScoreMap[k] || 1) : (5 - idx))
+        : (k === answerKey ? 5 : 0)
+    }));
+
+    parsedList.push({
+      id: `qp_${Date.now()}_${bIdx}`,
+      category,
+      isFigural: false,
+      subtopic,
+      text: questionText,
+      options,
+      keyConcept: keyConcept || `Konsep ${category} — ${subtopic}`,
+      correctReason: correctReason || `Sesuai kunci jawaban terbaik pada indikator ${subtopic}.`,
+      optionExplanations: {}
+    });
+  });
+
+  return parsedList;
+}
+
+// Parser CSV (Mendukung pemisah koma maupun titik-koma Excel Indonesia)
+function parseCSVQuestions(csvText) {
+  const clean = csvText.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').trim();
+  if (!clean) return [];
+
+  const firstLine = clean.split('\n')[0] || '';
+  const delimiter = (firstLine.match(/;/g) || []).length > (firstLine.match(/,/g) || []).length ? ';' : ',';
+
+  const rows = [];
+  let row = [];
+  let cell = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < clean.length; i++) {
+    const ch = clean[i];
+    if (inQuotes) {
+      if (ch === '"' && clean[i + 1] === '"') {
+        cell += '"';
+        i++;
+      } else if (ch === '"') {
+        inQuotes = false;
+      } else {
+        cell += ch;
+      }
+    } else {
+      if (ch === '"') {
+        inQuotes = true;
+      } else if (ch === delimiter) {
+        row.push(cell.trim());
+        cell = '';
+      } else if (ch === '\n') {
+        row.push(cell.trim());
+        if (row.some(Boolean)) rows.push(row);
+        row = [];
+        cell = '';
+      } else {
+        cell += ch;
+      }
+    }
+  }
+  row.push(cell.trim());
+  if (row.some(Boolean)) rows.push(row);
+
+  if (rows.length < 2) return [];
+
+  return rows.slice(1).map((cols, idx) => {
+    const cat = ['TWK', 'TIU', 'TKP'].includes((cols[0] || '').toUpperCase()) ? cols[0].toUpperCase() : 'TWK';
+    const subtopic = cols[1] || `${cat} Standar BKN`;
+    const text = cols[2] || '';
+    const optTexts = [cols[3], cols[4], cols[5], cols[6], cols[7]];
+    const keyOrScore = (cols[8] || 'A').trim();
+    const keyConcept = cols[9] || `Materi ${cat}`;
+    const correctReason = cols[10] || 'Sesuai indikator kunci jawaban.';
+
+    if (!text || optTexts.every(t => !t)) return null;
+
+    let tkpMap = null;
+    if (cat === 'TKP' && keyOrScore.includes('=')) {
+      tkpMap = { A: 5, B: 4, C: 3, D: 2, E: 1 };
+      for (const m of keyOrScore.matchAll(/([A-E])\s*=\s*([1-5])/gi)) {
+        tkpMap[m[1].toUpperCase()] = Number(m[2]);
+      }
+    }
+
+    const keys = ['A', 'B', 'C', 'D', 'E'];
+    const options = keys.map((k, i) => ({
+      key: k,
+      text: optTexts[i] || `Opsi ${k}`,
+      score: cat === 'TKP'
+        ? (tkpMap ? tkpMap[k] : (5 - i))
+        : (keyOrScore.toUpperCase() === k ? 5 : 0)
+    }));
+
+    return {
+      id: `csv_${Date.now()}_${idx}`,
+      category: cat,
+      isFigural: false,
+      subtopic,
+      text,
+      options,
+      keyConcept,
+      correctReason,
+      optionExplanations: {}
+    };
+  }).filter(Boolean);
+}
+
 function AdminCMSPanel({
   packages,
   setPackages,
@@ -4782,21 +5069,30 @@ function AdminCMSPanel({
   setGoogleClientId,
   requireGmailLogin,
   setRequireGmailLogin,
+  hostingerApiUrl,
+  setHostingerApiUrl,
   showToast,
   onZoom,
   formatRupiah,
   copyText
 }) {
   const [selectedPkgId, setSelectedPkgId] = useState(packages[0]?.id || '');
-  const [adminTab, setAdminTab] = useState('list'); // 'list' | 'editor' | 'bulk' | 'settings'
+  // Default langsung ke tab 'editor' (Tempat Memasukkan Soal) agar mudah ditemukan!
+  const [adminTab, setAdminTab] = useState('editor'); // 'editor' | 'quickpaste' | 'list' | 'bulk' | 'settings'
   const [editingQId, setEditingQId] = useState(null);
+  const [showLivePreview, setShowLivePreview] = useState(true);
+  const [confirmClearAll, setConfirmClearAll] = useState(false);
+
+  // Filter & Pencarian Bank Soal
+  const [bankSearch, setBankSearch] = useState('');
+  const [bankCatFilter, setBankCatFilter] = useState('ALL');
 
   const activePkg = useMemo(
     () => packages.find(p => p.id === selectedPkgId) || packages[0],
     [packages, selectedPkgId]
   );
 
-  // State Editor Soal (Bisa Tambah Baru atau Edit Soal Lama)
+  // State Form Tempat Memasukkan Soal
   const [mCat, setMCat] = useState('TWK');
   const [mIsFigural, setMIsFigural] = useState(false);
   const [mSubtopic, setMSubtopic] = useState('');
@@ -4813,6 +5109,11 @@ function AdminCMSPanel({
     { key: 'E', text: '', svg: '', image: '', score: 0, reason: '' }
   ]);
 
+  // State Tempel Cepat Word/Docs
+  const [quickPasteText, setQuickPasteText] = useState(QUICK_PASTE_SAMPLE_TEXT);
+  const [quickPasteDefaultCat, setQuickPasteDefaultCat] = useState('TWK');
+
+  // State AI, Bulk JSON/CSV & Settings
   const [aiTopic, setAiTopic] = useState('');
   const [isGeneratingAI, setIsGeneratingAI] = useState(false);
   const [bulkJsonInput, setBulkJsonInput] = useState(() => JSON.stringify(READY_IMPORT_JSON_TEMPLATE, null, 2));
@@ -4820,26 +5121,63 @@ function AdminCMSPanel({
   const [newCouponPct, setNewCouponPct] = useState(20);
   const [newPinInput, setNewPinInput] = useState('');
   const [tempClientId, setTempClientId] = useState(googleClientId || '');
+  const [tempApiUrl, setTempApiUrl] = useState(hostingerApiUrl || '');
+  const [isSyncingServer, setIsSyncingServer] = useState(false);
 
   if (!activePkg) return null;
   const qList = activePkg.questions || [];
+  const twkCount = qList.filter(q => q.category === 'TWK').length;
+  const tiuCount = qList.filter(q => q.category === 'TIU').length;
+  const figCount = qList.filter(q => isQuestionFigural(q)).length;
+  const tkpCount = qList.filter(q => q.category === 'TKP').length;
 
   const updateActivePackage = (updater) => {
     setPackages(prev => prev.map(p => (p.id === activePkg.id ? updater(p) : p)));
   };
 
-  const resetEditorForm = () => {
+  const handleCategorySwitch = (nextCat) => {
+    setMCat(nextCat);
+    if (nextCat === 'TKP') {
+      setMOptions(prev => prev.map((o, idx) => ({
+        ...o,
+        score: [1, 2, 3, 4, 5].includes(o.score) && prev.some(x => x.score === 4) ? o.score : (5 - idx)
+      })));
+    } else {
+      setMOptions(prev => {
+        const currentMaxIdx = prev.findIndex(o => Number(o.score) === 5);
+        const targetIdx = currentMaxIdx >= 0 ? currentMaxIdx : 0;
+        return prev.map((o, idx) => ({ ...o, score: idx === targetIdx ? 5 : 0 }));
+      });
+    }
+  };
+
+  const handleSelectSingleCorrectKey = (targetKey) => {
+    setMOptions(prev => prev.map(o => ({
+      ...o,
+      score: o.key === targetKey ? 5 : 0
+    })));
+  };
+
+  const resetEditorForm = (keepCategory = false) => {
     setEditingQId(null);
-    setMCat('TWK');
-    setMIsFigural(false);
-    setMSubtopic('');
+    const targetCat = keepCategory ? mCat : 'TWK';
+    if (!keepCategory) {
+      setMCat('TWK');
+      setMIsFigural(false);
+      setMSubtopic('');
+    }
     setMText('');
     setMQSvg('');
     setMQImg('');
     setMKeyConcept('');
     setMCorrectReason('');
     setMOptions(['A', 'B', 'C', 'D', 'E'].map((k, i) => ({
-      key: k, text: '', svg: '', image: '', score: i === 0 ? 5 : 0, reason: ''
+      key: k,
+      text: '',
+      svg: '',
+      image: '',
+      score: targetCat === 'TKP' ? (5 - i) : (i === 0 ? 5 : 0),
+      reason: ''
     })));
   };
 
@@ -4867,37 +5205,71 @@ function AdminCMSPanel({
       })
     );
     setAdminTab('editor');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleSaveQuestion = () => {
-    if (!mText.trim()) {
-      showToast('Teks pertanyaan belum diisi!', 'error');
-      return;
-    }
+  // Generator Template Pola Gambar TIU Figural 1-Klik di Form Input
+  const applyInstantFiguralTemplate = (presetIndex = 0) => {
+    const sample = TIU_FIGURAL_QUESTIONS[presetIndex % TIU_FIGURAL_QUESTIONS.length];
+    if (!sample) return;
+    setMCat('TIU');
+    setMIsFigural(true);
+    setMSubtopic(sample.subtopic);
+    setMText(sample.text);
+    setMQSvg(sample.questionSvg || '');
+    setMQImg('');
+    setMKeyConcept(sample.keyConcept || '');
+    setMCorrectReason(sample.correctReason || '');
+    setMOptions(sample.options.map(o => ({
+      key: o.key,
+      text: o.text || '',
+      svg: o.svg || '',
+      image: '',
+      score: Number(o.score || 0),
+      reason: sample.optionExplanations?.[o.key] || ''
+    })));
+    showToast('Pola gambar TIU Figural dimuat ke form! Silakan sesuaikan bila perlu.');
+  };
+
+  const buildQuestionFromForm = () => {
     const optExp = {};
     mOptions.forEach(o => {
       if (o.reason.trim()) optExp[o.key] = o.reason.trim();
     });
 
-    const builtQ = {
+    return {
       id: editingQId || `${activePkg.id}_q_${Date.now()}`,
       category: mCat,
       isFigural: mIsFigural,
       subtopic: mSubtopic.trim() || `${mCat} Standar BKN`,
-      text: mText.trim(),
+      text: mText.trim() || '(Pratinjau teks pertanyaan akan muncul di sini...)',
       questionSvg: mIsFigural && mQSvg.trim() ? mQSvg.trim() : undefined,
       questionImage: mIsFigural && mQImg.trim() ? mQImg.trim() : undefined,
       options: mOptions.map(o => ({
         key: o.key,
-        text: o.text.trim() || `Opsi ${o.key}`,
+        text: o.text.trim() || `Pilihan ${o.key}`,
         svg: mIsFigural && o.svg.trim() ? o.svg.trim() : undefined,
         image: mIsFigural && o.image.trim() ? o.image.trim() : undefined,
         score: Number(o.score || 0)
       })),
-      keyConcept: mKeyConcept.trim() || `Materi ${mCat}`,
-      correctReason: mCorrectReason.trim() || 'Sesuai indikator kunci jawaban.',
+      keyConcept: mKeyConcept.trim() || `Materi ${mCat} — ${mSubtopic.trim() || 'Standar BKN'}`,
+      correctReason: mCorrectReason.trim() || 'Sesuai indikator kunci jawaban resmi SKD BKN.',
       optionExplanations: optExp
     };
+  };
+
+  const handleSaveQuestion = (stayForNext = false) => {
+    if (!mText.trim()) {
+      showToast('Teks pertanyaan wajib diisi terlebih dahulu!', 'error');
+      return;
+    }
+    const emptyOpt = mOptions.find(o => !o.text.trim() && !o.svg.trim() && !o.image.trim());
+    if (emptyOpt) {
+      showToast(`Pilihan jawaban ${emptyOpt.key} masih kosong!`, 'error');
+      return;
+    }
+
+    const builtQ = buildQuestionFromForm();
 
     if (editingQId) {
       updateActivePackage(p => ({
@@ -4908,17 +5280,22 @@ function AdminCMSPanel({
     } else {
       updateActivePackage(p => ({
         ...p,
-        questions: [builtQ, ...(p.questions || [])]
+        questions: [...(p.questions || []), builtQ]
       }));
-      showToast('Soal baru berhasil ditambahkan!');
+      showToast(`Soal #${qList.length + 1} (${mCat}) berhasil dimasukkan ke paket!`);
     }
-    resetEditorForm();
-    setAdminTab('list');
+
+    if (stayForNext) {
+      resetEditorForm(true);
+    } else {
+      resetEditorForm(false);
+      setAdminTab('list');
+    }
   };
 
   const handleFillWithAI = async () => {
     if (!aiTopic.trim()) {
-      showToast('Ketik topik singkat terlebih dahulu untuk dibuatkan AI.', 'error');
+      showToast('Ketik topik soal terlebih dahulu agar AI bisa membuatkannya.', 'error');
       return;
     }
     setIsGeneratingAI(true);
@@ -4948,7 +5325,9 @@ function AdminCMSPanel({
       };
 
       const prompt = `Buatkan 1 soal HOTS SKD CPNS kategori ${mCat} tentang "${aiTopic}". ${
-        mCat === 'TKP' ? 'Beri skor berjenjang 1 sampai 5 di tiap opsi A-E.' : 'Satu jawaban benar skor 5, empat lainnya skor 0.'
+        mCat === 'TKP'
+          ? 'Berikan skor unik berjenjang 1, 2, 3, 4, dan 5 pada opsi A sampai E sesuai standar BKN.'
+          : 'Satu jawaban benar bernilai score 5, dan empat jawaban pengecoh bernilai score 0.'
       }`;
       const res = await callGeminiAPI(prompt, 'Penyusun Soal Resmi CAT BKN', schema);
 
@@ -4966,9 +5345,9 @@ function AdminCMSPanel({
           reason: o.reason || ''
         })));
       }
-      showToast('Draf soal berhasil diisi oleh AI! Silakan periksa lalu klik Simpan.');
+      showToast('Draf soal berhasil dibuat AI! Periksa sebentar lalu klik Simpan.');
     } catch (e) {
-      showToast('Gagal memanggil AI. Coba lagi.', 'error');
+      showToast('Gagal memanggil AI. Silakan coba lagi.', 'error');
     } finally {
       setIsGeneratingAI(false);
     }
@@ -4981,12 +5360,32 @@ function AdminCMSPanel({
     reader.readAsDataURL(file);
   };
 
+  // Preview deteksi soal pada tab Tempel Cepat Word/Teks
+  const detectedQuickQuestions = useMemo(
+    () => parsePlainTextQuestions(quickPasteText, quickPasteDefaultCat),
+    [quickPasteText, quickPasteDefaultCat]
+  );
+
+  const handleImportQuickPaste = () => {
+    if (detectedQuickQuestions.length === 0) {
+      showToast('Belum ada format soal lengkap (pertanyaan + opsi A-E) yang terdeteksi.', 'error');
+      return;
+    }
+    updateActivePackage(p => ({
+      ...p,
+      questions: [...(p.questions || []), ...detectedQuickQuestions]
+    }));
+    showToast(`${detectedQuickQuestions.length} soal berhasil dimasukkan ke "${activePkg.title}"!`);
+    setQuickPasteText('');
+    setAdminTab('list');
+  };
+
   const handleBulkImportJson = () => {
     try {
       const parsed = JSON.parse(bulkJsonInput);
       const arr = Array.isArray(parsed) ? parsed : parsed.questions;
       if (!Array.isArray(arr) || arr.length === 0) {
-        showToast('Isi JSON harus berupa daftar soal!', 'error');
+        showToast('Isi JSON harus berupa array daftar soal!', 'error');
         return;
       }
       const normalized = arr.map((item, idx) => ({
@@ -5011,402 +5410,1051 @@ function AdminCMSPanel({
 
       updateActivePackage(p => ({
         ...p,
-        questions: [...normalized, ...(p.questions || [])]
+        questions: [...(p.questions || []), ...normalized]
       }));
-      showToast(`${normalized.length} soal berhasil diimpor!`);
+      showToast(`${normalized.length} soal JSON berhasil dimasukkan ke paket!`);
       setAdminTab('list');
     } catch (e) {
       showToast('Format JSON tidak valid. Periksa tanda kurung/koma.', 'error');
     }
   };
 
+  const handleFileImportUpload = (file) => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const content = String(ev.target?.result || '');
+      if (file.name.toLowerCase().endsWith('.csv')) {
+        const csvQs = parseCSVQuestions(content);
+        if (csvQs.length === 0) {
+          showToast('File CSV kosong atau kolom tidak sesuai template.', 'error');
+          return;
+        }
+        updateActivePackage(p => ({
+          ...p,
+          questions: [...(p.questions || []), ...csvQs]
+        }));
+        showToast(`${csvQs.length} soal dari Excel/CSV berhasil dimasukkan!`);
+        setAdminTab('list');
+      } else {
+        setBulkJsonInput(content);
+        showToast('File JSON dimuat! Klik tombol "Masukkan JSON ke Paket" di bawah.');
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  const downloadFile = (filename, content, mime = 'application/json') => {
+    const blob = new Blob([content], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  };
+
+  const handleDownloadCSVTemplate = () => {
+    const csvHeader = 'Kategori,Subtopik,Pertanyaan,Opsi_A,Opsi_B,Opsi_C,Opsi_D,Opsi_E,Kunci_atau_SkorTKP,Trik_Cepat,Pembahasan\n';
+    const row1 = '"TWK","Pilar Negara","Lembaga yang memutus sengketa kewenangan lembaga negara menurut UUD 1945 adalah...","Mahkamah Agung","Mahkamah Konstitusi","MPR","DPR","Komisi Yudisial","B","Pasal 24C ayat 1 UUD 1945","MK berwenang mengadili pada tingkat pertama dan terakhir sengketa kewenangan lembaga negara."\n';
+    const row2 = '"TKP","Pelayanan Publik","Sikap Anda ketika sistem antrean loket tiba-tiba lambat adalah...","Meminta maaf, memberi penjelasan transparan, dan mencatat berkas darurat sambil koordinasi IT","Meminta warga sabar menunggu di kursi","Menyalahkan jaringan pusat","Menutup loket lebih awal","Memarahi warga yang bertanya","A=5|B=4|C=2|D=1|E=1","Tenang + Solutif + Patuh SOP","Opsi A menunjukkan empati dan inisiatif pelayanan prima."';
+    downloadFile('template_input_soal_cpns.csv', csvHeader + row1 + row2, 'text/csv;charset=utf-8;');
+    showToast('Template CSV Excel berhasil diunduh!');
+  };
+
+  // Publikasikan Paket & Soal ke Server MySQL Hostinger
+  const handleSyncToHostingerServer = async () => {
+    const targetUrl = (tempApiUrl || hostingerApiUrl || '').trim();
+    if (!targetUrl) {
+      setAdminTab('settings');
+      showToast('Isi URL API Hostinger (https://domainanda.com/api/index.php) terlebih dahulu.', 'error');
+      return;
+    }
+    setIsSyncingServer(true);
+    try {
+      const sep = targetUrl.includes('?') ? '&' : '?';
+      const res = await fetch(`${targetUrl}${sep}action=save_admin_data`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Admin-Pin': adminPin
+        },
+        body: JSON.stringify({
+          adminPin,
+          packages,
+          coupons
+        })
+      });
+      const data = await res.json();
+      if (!res.ok || !data?.ok) throw new Error(data?.error || 'Gagal menyimpan ke server');
+      setHostingerApiUrl(targetUrl);
+      showToast('Seluruh paket & soal berhasil dipublikasikan ke Database Hostinger!');
+    } catch (err) {
+      showToast(`Gagal konek server: ${err.message || 'Cek URL API & PIN Admin'}`, 'error');
+    } finally {
+      setIsSyncingServer(false);
+    }
+  };
+
+  // Filter daftar soal di tab Bank Soal
+  const filteredBankList = useMemo(() => {
+    const kw = bankSearch.trim().toLowerCase();
+    return qList
+      .map((q, originalIdx) => ({ q, originalIdx }))
+      .filter(({ q }) => {
+        if (bankCatFilter === 'FIGURAL' && !isQuestionFigural(q)) return false;
+        if (['TWK', 'TIU', 'TKP'].includes(bankCatFilter) && q.category !== bankCatFilter) return false;
+        if (kw) {
+          const hay = `${q.text} ${q.subtopic} ${q.category}`.toLowerCase();
+          if (!hay.includes(kw)) return false;
+        }
+        return true;
+      });
+  }, [qList, bankSearch, bankCatFilter]);
+
+  // Validasi skor TKP (Harus ada angka 1, 2, 3, 4, 5)
+  const tkpScoreSetValid = useMemo(() => {
+    if (mCat !== 'TKP') return true;
+    const scores = mOptions.map(o => Number(o.score)).sort((a, b) => a - b);
+    return JSON.stringify(scores) === JSON.stringify([1, 2, 3, 4, 5]);
+  }, [mCat, mOptions]);
+
+  const livePreviewQuestion = useMemo(() => buildQuestionFromForm(), [
+    editingQId, mCat, mIsFigural, mSubtopic, mText, mQSvg, mQImg, mOptions, mKeyConcept, mCorrectReason
+  ]);
+
+  const currentCorrectKey = mOptions.find(o => Number(o.score) === 5)?.key || 'A';
+
   return (
     <div className="space-y-5">
-      {/* Bar Atas Admin: Pilih Paket & Tambah Paket */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-5 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h1 className="text-lg font-extrabold text-slate-900">Pengelola Soal & Paket (Admin CMS)</h1>
-          <p className="text-xs text-slate-500">Tambah, edit, impor paket soal CPNS, dan atur Login Gmail</p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <select
-            value={activePkg.id}
-            onChange={(e) => setSelectedPkgId(e.target.value)}
-            className="border border-slate-300 rounded-xl px-3 py-2 text-xs font-bold bg-slate-50"
-          >
-            {packages.map(p => (
-              <option key={p.id} value={p.id}>{p.title} ({p.questions?.length || 0} Soal)</option>
-            ))}
-          </select>
-
-          <button
-            onClick={() => {
-              const newId = 'pkg-' + Date.now();
-              setPackages(prev => [
-                ...prev,
-                {
-                  id: newId,
-                  title: `Paket Try Out Baru #${packages.length + 1}`,
-                  subtitle: 'Simulasi SKD Standar CAT BKN',
-                  isFree: true,
-                  lockOfficialBKN: false,
-                  price: 0,
-                  originalPrice: 50000,
-                  durationMinutes: 100,
-                  questions: []
-                }
-              ]);
-              setSelectedPkgId(newId);
-              showToast('Paket baru dibuat!');
-            }}
-            className="px-3.5 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold flex items-center gap-1"
-          >
-            <Plus className="w-3.5 h-3.5" /> Paket Baru
-          </button>
-        </div>
-      </div>
-
-      {/* 4 Tab Menu Admin yang Sederhana */}
-      <div className="flex flex-wrap gap-2">
-        {[
-          { id: 'list', label: `Daftar Soal (${qList.length})` },
-          { id: 'editor', label: editingQId ? 'Edit Soal' : '+ Tambah Soal' },
-          { id: 'bulk', label: 'Import / Export JSON' },
-          { id: 'settings', label: 'Harga, Login Gmail & PIN' }
-        ].map(t => (
-          <button
-            key={t.id}
-            onClick={() => {
-              if (t.id === 'editor' && adminTab !== 'editor') resetEditorForm();
-              setAdminTab(t.id);
-            }}
-            className={`px-4 py-2 rounded-xl text-xs font-bold transition ${
-              adminTab === t.id
-                ? 'bg-blue-600 text-white'
-                : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
-            }`}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
-
-      {/* TAB 1: DAFTAR SOAL (DENGAN TOMBOL EDIT & HAPUS LANGSUNG) */}
-      {adminTab === 'list' && (
-        <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
-            <div className="text-xs text-slate-600">
-              Komposisi saat ini:{' '}
-              <strong>TWK {qList.filter(q => q.category === 'TWK').length}</strong> •{' '}
-              <strong>TIU {qList.filter(q => q.category === 'TIU').length}</strong> •{' '}
-              <strong>TKP {qList.filter(q => q.category === 'TKP').length}</strong>
+      {/* HEADER DASHBOARD ADMIN + PEMILIH PAKET + KUOTA 110 SOAL BKN */}
+      <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4 shadow-2xs">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[11px] font-extrabold mb-1">
+              <ShieldCheck className="w-3.5 h-3.5" /> STUDIO BANK SOAL & ADMIN CMS
             </div>
-
-            <div className="flex flex-wrap gap-2">
-              <button
-                onClick={() => {
-                  resetEditorForm();
-                  setAdminTab('editor');
-                }}
-                className="px-3.5 py-1.5 rounded-xl bg-blue-600 text-white text-xs font-bold flex items-center gap-1"
-              >
-                <Plus className="w-3.5 h-3.5" /> Tambah Soal
-              </button>
-              <button
-                onClick={() => copyText(JSON.stringify(qList, null, 2), 'JSON Seluruh Soal Paket Ini')}
-                className="px-3.5 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold flex items-center gap-1"
-              >
-                <Copy className="w-3.5 h-3.5" /> Salin JSON Paket
-              </button>
-            </div>
+            <h1 className="text-lg sm:text-xl font-black text-slate-900">
+              Tempat Input & Kelola Soal Tryout CPNS
+            </h1>
           </div>
 
-          {qList.length === 0 ? (
-            <p className="text-xs text-slate-400 text-center py-10">
-              Paket ini masih kosong. Klik "+ Tambah Soal" atau gunakan tab "Import / Export JSON".
-            </p>
-          ) : (
-            <div className="divide-y divide-slate-100 max-h-[460px] overflow-y-auto">
-              {qList.map((q, idx) => (
-                <div key={q.id} className="py-3 flex items-center justify-between gap-3 text-xs">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <span className="font-bold text-slate-400 w-8 shrink-0">#{idx + 1}</span>
-                    <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-700 font-bold shrink-0">{q.category}</span>
-                    {isQuestionFigural(q) && (
-                      <span className="px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 font-bold shrink-0">Gambar</span>
-                    )}
-                    <span className="truncate text-slate-800">{q.text}</span>
-                  </div>
-
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      onClick={() => handleLoadQuestionToEdit(q)}
-                      className="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 font-bold"
-                    >
-                      Edit
-                    </button>
-                    <button
-                      onClick={() => {
-                        updateActivePackage(p => ({
-                          ...p,
-                          questions: (p.questions || []).filter(item => item.id !== q.id)
-                        }));
-                        showToast(`Soal #${idx + 1} dihapus.`);
-                      }}
-                      className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* TAB 2: FORM TAMBAH / EDIT SOAL + BANTUAN AI */}
-      {adminTab === 'editor' && (
-        <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-            <h2 className="font-bold text-sm sm:text-base text-slate-900">
-              {editingQId ? 'Edit Soal' : 'Tambah Soal Baru'}
-            </h2>
-            <label className="flex items-center gap-2 text-xs font-bold text-indigo-700 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={mIsFigural}
-                onChange={(e) => setMIsFigural(e.target.checked)}
-              />
-              Soal Bergambar (TIU Figural)
-            </label>
-          </div>
-
-          {/* Asisten AI Cepat */}
-          <div className="p-3.5 rounded-xl bg-indigo-50/70 border border-indigo-100 flex flex-wrap items-center gap-2">
-            <input
-              type="text"
-              value={aiTopic}
-              onChange={(e) => setAiTopic(e.target.value)}
-              placeholder="Ingin dibantu AI? Ketik topik soal di sini (cth: Silogisme 3 premis)..."
-              className="flex-1 min-w-[200px] bg-white border border-indigo-200 rounded-xl px-3 py-2 text-xs"
-            />
-            <button
-              type="button"
-              onClick={handleFillWithAI}
-              disabled={isGeneratingAI}
-              className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5"
-            >
-              <Sparkles className="w-3.5 h-3.5" /> {isGeneratingAI ? 'Membuat...' : 'Isi Otomatis dengan AI'}
-            </button>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="text-xs font-bold text-slate-600 block mb-1">Kategori</label>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5">
+              <span className="text-[11px] font-bold text-slate-400">Paket Tujuan:</span>
               <select
-                value={mCat}
-                onChange={(e) => setMCat(e.target.value)}
-                className="w-full border border-slate-200 rounded-xl px-3 py-2 text-xs font-bold"
+                value={activePkg.id}
+                onChange={(e) => {
+                  setSelectedPkgId(e.target.value);
+                  setConfirmClearAll(false);
+                }}
+                className="text-xs font-extrabold text-slate-900 bg-transparent focus:outline-none"
               >
-                <option value="TWK">TWK</option>
-                <option value="TIU">TIU</option>
-                <option value="TKP">TKP (Skor 1–5)</option>
+                {packages.map(p => (
+                  <option key={p.id} value={p.id}>{p.title} ({p.questions?.length || 0} Soal)</option>
+                ))}
               </select>
             </div>
-            <div>
-              <label className="text-xs font-bold text-slate-600 block mb-1">Sub-topik</label>
-              <input
-                type="text"
-                value={mSubtopic}
-                onChange={(e) => setMSubtopic(e.target.value)}
-                placeholder="Contoh: Penalaran Logis / Pelayanan Publik"
-                className="w-full border border-slate-200 rounded-xl px-3 py-2 text-xs"
-              />
-            </div>
-          </div>
 
-          <div>
-            <label className="text-xs font-bold text-slate-600 block mb-1">Pertanyaan</label>
-            <textarea
-              rows={3}
-              value={mText}
-              onChange={(e) => setMText(e.target.value)}
-              placeholder="Tulis teks soal di sini..."
-              className="w-full border border-slate-200 rounded-xl p-3 text-xs"
-            />
-          </div>
-
-          {mIsFigural && (
-            <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-slate-700">Gambar Pertanyaan</span>
-                <label className="px-3 py-1 rounded-lg bg-white border border-slate-200 text-xs font-semibold cursor-pointer">
-                  Upload Gambar
-                  <input
-                    type="file"
-                    accept="image/*"
-                    className="hidden"
-                    onChange={(e) => handleImageUpload(e.target.files?.[0], (b64) => { setMQImg(b64); setMQSvg(''); })}
-                  />
-                </label>
-              </div>
-              {(mQSvg || mQImg) && (
-                <div className="max-w-xs">
-                  <QuestionVisualRenderer svgString={mQSvg} imageUrl={mQImg} onZoom={onZoom} sizeClass="max-h-32" />
-                </div>
-              )}
-            </div>
-          )}
-
-          {/* Pilihan A - E */}
-          <div className="space-y-2">
-            <label className="text-xs font-bold text-slate-600 block">Pilihan Jawaban & Skor</label>
-            {mOptions.map((opt, idx) => (
-              <div key={opt.key} className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
-                <div className="flex items-center gap-2">
-                  <span className="w-6 h-6 rounded-lg bg-slate-800 text-white font-bold text-xs flex items-center justify-center shrink-0">
-                    {opt.key}
-                  </span>
-                  <input
-                    type="text"
-                    value={opt.text}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setMOptions(prev => prev.map((o, i) => (i === idx ? { ...o, text: val } : o)));
-                    }}
-                    placeholder={`Teks pilihan ${opt.key}`}
-                    className="flex-1 border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs bg-white"
-                  />
-                  <input
-                    type="number"
-                    min={0}
-                    max={5}
-                    value={opt.score}
-                    onChange={(e) => {
-                      const val = Number(e.target.value);
-                      setMOptions(prev => prev.map((o, i) => (i === idx ? { ...o, score: val } : o)));
-                    }}
-                    className="w-14 border border-slate-200 rounded-lg px-2 py-1.5 text-xs font-bold text-center bg-white"
-                    title="Skor"
-                  />
-                </div>
-
-                {mIsFigural && (
-                  <div className="flex items-center gap-2 pl-8">
-                    <label className="px-2.5 py-1 rounded bg-white border border-slate-200 text-[11px] font-semibold cursor-pointer">
-                      Upload Gambar Opsi {opt.key}
-                      <input
-                        type="file"
-                        accept="image/*"
-                        className="hidden"
-                        onChange={(e) =>
-                          handleImageUpload(e.target.files?.[0], (b64) => {
-                            setMOptions(prev => prev.map((o, i) => (i === idx ? { ...o, image: b64, svg: '' } : o)));
-                          })
-                        }
-                      />
-                    </label>
-                    {(opt.svg || opt.image) && <span className="text-[11px] text-emerald-600 font-semibold">✓ Gambar terpasang</span>}
-                  </div>
-                )}
-
-                <div className="pl-8">
-                  <input
-                    type="text"
-                    value={opt.reason}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setMOptions(prev => prev.map((o, i) => (i === idx ? { ...o, reason: val } : o)));
-                    }}
-                    placeholder={`Penjelasan singkat opsi ${opt.key} (opsional)`}
-                    className="w-full border border-slate-200 rounded-lg px-2.5 py-1 text-[11px] bg-white"
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div>
-              <label className="text-xs font-bold text-slate-600 block mb-1">Trik Cepat / Kata Kunci</label>
-              <input
-                type="text"
-                value={mKeyConcept}
-                onChange={(e) => setMKeyConcept(e.target.value)}
-                className="w-full border border-slate-200 rounded-xl px-3 py-2 text-xs"
-              />
-            </div>
-            <div>
-              <label className="text-xs font-bold text-slate-600 block mb-1">Alasan Jawaban Benar</label>
-              <input
-                type="text"
-                value={mCorrectReason}
-                onChange={(e) => setMCorrectReason(e.target.value)}
-                className="w-full border border-slate-200 rounded-xl px-3 py-2 text-xs"
-              />
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 pt-2">
             <button
-              onClick={handleSaveQuestion}
-              className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs"
+              onClick={() => {
+                const newId = 'pkg-' + Date.now();
+                setPackages(prev => [
+                  ...prev,
+                  {
+                    id: newId,
+                    title: `Paket Tryout SKD Baru #${packages.length + 1}`,
+                    subtitle: 'Simulasi CAT BKN: TWK, TIU & TKP',
+                    isFree: true,
+                    lockOfficialBKN: false,
+                    price: 0,
+                    originalPrice: 50000,
+                    durationMinutes: 100,
+                    questions: []
+                  }
+                ]);
+                setSelectedPkgId(newId);
+                resetEditorForm(false);
+                setAdminTab('editor');
+                showToast('Paket kosong baru dibuat! Silakan mulai masukkan soal.');
+              }}
+              className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
             >
-              {editingQId ? 'Simpan Perubahan' : 'Simpan Soal Baru'}
+              <Plus className="w-3.5 h-3.5" /> Buat Paket Kosong Baru
             </button>
-            {editingQId && (
+
+            <button
+              onClick={() => downloadFile(`${activePkg.id}_soal.json`, JSON.stringify(qList, null, 2))}
+              className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              title="Download Backup Soal ke Komputer"
+            >
+              <Download className="w-3.5 h-3.5" /> Backup .JSON
+            </button>
+
+            {hostingerApiUrl && (
               <button
-                onClick={() => { resetEditorForm(); setAdminTab('list'); }}
-                className="px-4 py-2.5 rounded-xl bg-slate-100 text-slate-700 font-semibold text-xs"
+                onClick={handleSyncToHostingerServer}
+                disabled={isSyncingServer}
+                className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
               >
-                Batal
+                <Database className="w-3.5 h-3.5" />
+                {isSyncingServer ? 'Menyimpan...' : 'Publikasikan ke Server'}
               </button>
             )}
           </div>
         </div>
-      )}
 
-      {/* TAB 3: IMPORT & EXPORT JSON */}
-      {adminTab === 'bulk' && (
-        <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="font-bold text-sm text-slate-900">Import Soal Massal (Format JSON)</h2>
-              <p className="text-xs text-slate-500">Tempel daftar soal JSON lalu klik Import untuk memasukkan puluhan soal sekaligus</p>
-            </div>
+        {/* Indikator Kuota Resmi 110 Soal CAT BKN */}
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-2 border-t border-slate-100">
+          {[
+            { label: 'TWK (Target 30)', count: twkCount, target: 30, color: 'bg-blue-600' },
+            { label: `TIU (Target 35 • ${figCount} Gambar)`, count: tiuCount, target: 35, color: 'bg-indigo-600' },
+            { label: 'TKP (Target 45)', count: tkpCount, target: 45, color: 'bg-emerald-600' },
+            { label: 'Total Paket (Standar 110)', count: qList.length, target: 110, color: 'bg-slate-900' }
+          ].map((item) => {
+            const pct = Math.min(100, Math.round((item.count / item.target) * 100));
+            return (
+              <div key={item.label} className="bg-slate-50 border border-slate-200/80 rounded-xl p-2.5 space-y-1.5">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="font-semibold text-slate-500">{item.label}</span>
+                  <span className="font-extrabold text-slate-900">{item.count}/{item.target}</span>
+                </div>
+                <div className="w-full h-1.5 bg-slate-200 rounded-full overflow-hidden">
+                  <div className={`h-full rounded-full ${item.color}`} style={{ width: `${pct}%` }} />
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* NAVIGASI 5 MENU UTAMA INPUT & BANK SOAL */}
+      <div className="flex flex-wrap gap-2">
+        {[
+          { id: 'editor', icon: Plus, label: editingQId ? '✏️ Sedang Edit Soal' : '1. Input Soal Manual / Gambar' },
+          { id: 'quickpaste', icon: FileText, label: '2. Tempel Cepat dari Word / Docs' },
+          { id: 'bulk', icon: Upload, label: '3. Upload File Excel CSV / JSON' },
+          { id: 'list', icon: BookOpen, label: `4. Daftar Bank Soal (${qList.length})` },
+          { id: 'settings', icon: Database, label: '5. Pengaturan Paket, Database & PIN' }
+        ].map(t => {
+          const IconComp = t.icon;
+          return (
             <button
-              onClick={() => setBulkJsonInput(JSON.stringify(READY_IMPORT_JSON_TEMPLATE, null, 2))}
-              className="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-semibold"
+              key={t.id}
+              onClick={() => setAdminTab(t.id)}
+              className={`px-4 py-2.5 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer ${
+                adminTab === t.id
+                  ? 'bg-blue-600 text-white shadow-sm'
+                  : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'
+              }`}
             >
-              Contoh Format JSON
+              <IconComp className="w-3.5 h-3.5" />
+              <span>{t.label}</span>
             </button>
+          );
+        })}
+      </div>
+
+      {/* ============================================================
+          TAB 1: TEMPAT MEMASUKKAN SOAL SATU PER SATU + LIVE PREVIEW
+         ============================================================ */}
+      {adminTab === 'editor' && (
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
+          {/* KOLOM KIRI: FORM INPUT SOAL INTERAKTIF */}
+          <div className={`${showLivePreview ? 'xl:col-span-7' : 'xl:col-span-12'} bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 space-y-5`}>
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+              <div>
+                <h2 className="font-extrabold text-base text-slate-900">
+                  {editingQId ? 'Edit Soal yang Dipilih' : `Masukkan Soal Baru ke "${activePkg.title}"`}
+                </h2>
+                <p className="text-xs text-slate-500">
+                  Pilih kategori, ketik pertanyaan & opsi A–E, klik kunci jawaban, lalu simpan.
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                {editingQId && (
+                  <button
+                    type="button"
+                    onClick={() => resetEditorForm(false)}
+                    className="px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 text-xs font-bold"
+                  >
+                    Batal Edit
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowLivePreview(!showLivePreview)}
+                  className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold flex items-center gap-1"
+                >
+                  <Eye className="w-3.5 h-3.5" /> {showLivePreview ? 'Tutup Preview' : 'Lihat Preview'}
+                </button>
+              </div>
+            </div>
+
+            {/* LANGKAH 1: PILIH KATEGORI SKD (TOMBOL BESAR) */}
+            <div className="space-y-2">
+              <label className="text-xs font-extrabold text-slate-700 block">
+                1. Pilih Kategori Sub-Tes SKD
+              </label>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                {[
+                  { id: 'TWK', title: 'TWK', desc: '1 Kunci Benar (+5), Salah (0)' },
+                  { id: 'TIU', title: 'TIU / Figural', desc: '1 Kunci Benar (+5), Salah (0)' },
+                  { id: 'TKP', title: 'TKP', desc: 'Skala Bobot Poin 1 s.d. 5' }
+                ].map((cat) => (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => handleCategorySwitch(cat.id)}
+                    className={`p-3 rounded-xl border-2 text-left transition cursor-pointer ${
+                      mCat === cat.id
+                        ? 'border-blue-600 bg-blue-50/70'
+                        : 'border-slate-200 bg-white hover:border-slate-300'
+                    }`}
+                  >
+                    <div className="font-extrabold text-xs sm:text-sm text-slate-900">{cat.title}</div>
+                    <div className="text-[11px] text-slate-500">{cat.desc}</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* SUB-TOPIK + PILIHAN KISI-KISI CEPAT */}
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="text-xs font-extrabold text-slate-700">2. Sub-Topik / Kisi-Kisi Materi</label>
+                <label className="inline-flex items-center gap-1.5 text-xs font-bold text-indigo-700 bg-indigo-50 px-3 py-1 rounded-lg cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={mIsFigural}
+                    onChange={(e) => setMIsFigural(e.target.checked)}
+                  />
+                  <ImageIcon className="w-3.5 h-3.5" /> Aktifkan Gambar / TIU Figural
+                </label>
+              </div>
+
+              <input
+                type="text"
+                value={mSubtopic}
+                onChange={(e) => setMSubtopic(e.target.value)}
+                placeholder={`Ketik atau klik topik ${mCat} di bawah...`}
+                className="w-full border border-slate-300 focus:border-blue-600 focus:outline-none rounded-xl px-3.5 py-2 text-xs sm:text-sm"
+              />
+
+              <div className="flex flex-wrap gap-1.5">
+                {(SUBTOPIC_PRESETS[mCat] || []).map((chip) => (
+                  <button
+                    key={chip}
+                    type="button"
+                    onClick={() => {
+                      setMSubtopic(chip);
+                      if (chip.includes('Figural')) setMIsFigural(true);
+                    }}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer ${
+                      mSubtopic === chip
+                        ? 'bg-slate-900 text-white'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
+                  >
+                    + {chip}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* ASISTEN AI PEMBUAT DRAF SOAL OTOMATIS (OPSIONAL) */}
+            <div className="p-3.5 rounded-xl bg-indigo-50/70 border border-indigo-100 space-y-2">
+              <div className="text-[11px] font-bold text-indigo-900 flex items-center gap-1.5">
+                <Wand2 className="w-3.5 h-3.5 text-indigo-600" />
+                <span>Opsional: Minta AI Buatkan Draf Soal {mCat} Otomatis</span>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <input
+                  type="text"
+                  value={aiTopic}
+                  onChange={(e) => setAiTopic(e.target.value)}
+                  placeholder="Contoh: Studi kasus gratifikasi pejabat daerah / Deret angka Fibonacci..."
+                  className="flex-1 min-w-[200px] bg-white border border-indigo-200 rounded-xl px-3 py-2 text-xs"
+                />
+                <button
+                  type="button"
+                  onClick={handleFillWithAI}
+                  disabled={isGeneratingAI}
+                  className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Sparkles className="w-3.5 h-3.5" /> {isGeneratingAI ? 'Menyusun...' : 'Buat dengan AI'}
+                </button>
+              </div>
+            </div>
+
+            {/* STUDIO GAMBAR PERTANYAAN (JIKA MODE GAMBAR / FIGURAL AKTIF) */}
+            {mIsFigural && (
+              <div className="p-4 rounded-2xl bg-slate-50 border border-indigo-200 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-extrabold text-indigo-950">
+                    Gambar Pertanyaan (Upload File / URL / Pola Figural Instan)
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {[
+                      { idx: 0, label: 'Pola Rotasi' },
+                      { idx: 1, label: 'Deret Poligon' },
+                      { idx: 3, label: 'Matriks 3×3' },
+                      { idx: 4, label: 'Odd-One-Out' }
+                    ].map((tpl) => (
+                      <button
+                        key={tpl.idx}
+                        type="button"
+                        onClick={() => applyInstantFiguralTemplate(tpl.idx)}
+                        className="px-2.5 py-1 rounded-lg bg-indigo-100 hover:bg-indigo-200 text-indigo-800 text-[11px] font-bold"
+                      >
+                        ⚡ {tpl.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="px-3 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-xs font-bold cursor-pointer flex items-center gap-1.5">
+                    <Upload className="w-3.5 h-3.5 text-blue-600" /> Upload Gambar dari Komputer
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => handleImageUpload(e.target.files?.[0], (b64) => { setMQImg(b64); setMQSvg(''); })}
+                    />
+                  </label>
+                  <input
+                    type="text"
+                    value={mQImg.startsWith('data:') ? '' : mQImg}
+                    onChange={(e) => { setMQImg(e.target.value); if (e.target.value) setMQSvg(''); }}
+                    placeholder="Atau tempel URL gambar (https://...)"
+                    className="flex-1 min-w-[180px] bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs"
+                  />
+                  {(mQSvg || mQImg) && (
+                    <button
+                      type="button"
+                      onClick={() => { setMQSvg(''); setMQImg(''); }}
+                      className="px-2.5 py-2 rounded-xl bg-rose-50 text-rose-600 text-xs font-bold"
+                    >
+                      Hapus Gambar
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* LANGKAH 3: NARASI PERTANYAAN */}
+            <div className="space-y-1.5">
+              <label className="text-xs font-extrabold text-slate-700 block">
+                3. Teks Pertanyaan / Soal <span className="text-rose-500">*</span>
+              </label>
+              <textarea
+                rows={4}
+                value={mText}
+                onChange={(e) => setMText(e.target.value)}
+                placeholder="Ketik atau tempel naskah soal di sini (mendukung banyak paragraf / premis)..."
+                className="w-full border border-slate-300 focus:border-blue-600 focus:outline-none rounded-xl p-3.5 text-xs sm:text-sm leading-relaxed"
+              />
+            </div>
+
+            {/* LANGKAH 4: PILIHAN JAWABAN A - E & KUNCI JAWABAN VISUAL */}
+            <div className="space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="text-xs font-extrabold text-slate-700">
+                  4. Pilihan Jawaban A–E & {mCat === 'TKP' ? 'Bobot Poin (1–5)' : 'Klik Kunci Jawaban yang Benar'}
+                </label>
+                {mCat !== 'TKP' ? (
+                  <span className="text-xs font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full">
+                    Kunci Aktif: Opsi {currentCorrectKey} (+5 Poin)
+                  </span>
+                ) : (
+                  <span className={`text-xs font-bold px-2.5 py-0.5 rounded-full ${
+                    tkpScoreSetValid
+                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                      : 'bg-amber-100 text-amber-800 border border-amber-300'
+                  }`}>
+                    {tkpScoreSetValid ? '✓ Bobot 1–5 Lengkap' : '⚠ Pastikan poin 1, 2, 3, 4, 5 terbagi rata'}
+                  </span>
+                )}
+              </div>
+
+              {mOptions.map((opt, idx) => {
+                const isWinner = Number(opt.score) === 5;
+                return (
+                  <div
+                    key={opt.key}
+                    className={`p-3.5 rounded-2xl border-2 transition space-y-2 ${
+                      isWinner
+                        ? 'bg-emerald-50/50 border-emerald-400'
+                        : 'bg-slate-50/80 border-slate-200'
+                    }`}
+                  >
+                    <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+                      <span className={`w-7 h-7 rounded-xl font-extrabold text-xs flex items-center justify-center shrink-0 ${
+                        isWinner ? 'bg-emerald-600 text-white' : 'bg-slate-800 text-white'
+                      }`}>
+                        {opt.key}
+                      </span>
+
+                      <input
+                        type="text"
+                        value={opt.text}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setMOptions(prev => prev.map((o, i) => (i === idx ? { ...o, text: val } : o)));
+                        }}
+                        placeholder={`Ketik pilihan jawaban ${opt.key}...`}
+                        className="flex-1 min-w-[180px] border border-slate-300 focus:border-blue-600 focus:outline-none rounded-xl px-3 py-2 text-xs sm:text-sm bg-white"
+                      />
+
+                      {/* Pemilih Kunci 1-Klik (TWK/TIU) vs Skala 1-5 (TKP) */}
+                      {mCat !== 'TKP' ? (
+                        <button
+                          type="button"
+                          onClick={() => handleSelectSingleCorrectKey(opt.key)}
+                          className={`px-3 py-2 rounded-xl text-xs font-bold shrink-0 transition cursor-pointer ${
+                            isWinner
+                              ? 'bg-emerald-600 text-white shadow-xs'
+                              : 'bg-white border border-slate-300 text-slate-600 hover:border-emerald-500'
+                          }`}
+                        >
+                          {isWinner ? '✓ Kunci Benar (+5)' : 'Set Kunci'}
+                        </button>
+                      ) : (
+                        <div className="flex items-center gap-1 shrink-0">
+                          {[1, 2, 3, 4, 5].map((pt) => (
+                            <button
+                              key={pt}
+                              type="button"
+                              onClick={() => {
+                                setMOptions(prev => prev.map((o, i) => (i === idx ? { ...o, score: pt } : o)));
+                              }}
+                              className={`w-7 h-7 rounded-lg text-xs font-extrabold transition cursor-pointer ${
+                                Number(opt.score) === pt
+                                  ? pt === 5
+                                    ? 'bg-emerald-600 text-white'
+                                    : 'bg-blue-600 text-white'
+                                  : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-100'
+                              }`}
+                              title={`Beri ${pt} Poin`}
+                            >
+                              {pt}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Upload Gambar Opsi jika Figural */}
+                    {mIsFigural && (
+                      <div className="flex flex-wrap items-center gap-2 pl-9">
+                        <label className="px-2.5 py-1 rounded-lg bg-white border border-slate-300 text-[11px] font-semibold cursor-pointer hover:bg-slate-50">
+                          Upload Gambar Opsi {opt.key}
+                          <input
+                            type="file"
+                            accept="image/*"
+                            className="hidden"
+                            onChange={(e) =>
+                              handleImageUpload(e.target.files?.[0], (b64) => {
+                                setMOptions(prev => prev.map((o, i) => (i === idx ? { ...o, image: b64, svg: '' } : o)));
+                              })
+                            }
+                          />
+                        </label>
+                        {(opt.svg || opt.image) && (
+                          <button
+                            type="button"
+                            onClick={() => setMOptions(prev => prev.map((o, i) => (i === idx ? { ...o, image: '', svg: '' } : o)))}
+                            className="text-[11px] text-rose-600 font-semibold hover:underline"
+                          >
+                            Hapus gambar opsi
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Alasan Opsi (Opsional) */}
+                    <div className="pl-9">
+                      <input
+                        type="text"
+                        value={opt.reason}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setMOptions(prev => prev.map((o, i) => (i === idx ? { ...o, reason: val } : o)));
+                        }}
+                        placeholder={`Alasan mengapa opsi ${opt.key} ${isWinner ? 'benar' : 'salah/mengecoh'} (opsional)...`}
+                        className="w-full border border-slate-200 rounded-lg px-2.5 py-1.5 text-[11px] bg-white/90"
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* LANGKAH 5: PEMBAHASAN & TRIK CEPAT */}
+            <div className="space-y-3 pt-1">
+              <div>
+                <label className="text-xs font-extrabold text-slate-700 block mb-1">
+                  5. Inti Konsep / Rumus / Trik Cepat
+                </label>
+                <input
+                  type="text"
+                  value={mKeyConcept}
+                  onChange={(e) => setMKeyConcept(e.target.value)}
+                  placeholder="Contoh: Pasal 24C UUD 1945 / Rumus Papasan t = S ÷ (v1 + v2)"
+                  className="w-full border border-slate-300 focus:border-blue-600 focus:outline-none rounded-xl px-3.5 py-2 text-xs sm:text-sm"
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-extrabold text-slate-700 block mb-1">
+                  6. Pembahasan Lengkap Mengapa Kunci Jawaban Benar
+                </label>
+                <textarea
+                  rows={3}
+                  value={mCorrectReason}
+                  onChange={(e) => setMCorrectReason(e.target.value)}
+                  placeholder="Tulis pembahasan langkah demi langkah yang akan muncul setelah peserta menjawab..."
+                  className="w-full border border-slate-300 focus:border-blue-600 focus:outline-none rounded-xl p-3.5 text-xs sm:text-sm leading-relaxed"
+                />
+              </div>
+            </div>
+
+            {/* TOMBOL SIMPAN SOAL */}
+            <div className="flex flex-wrap items-center gap-2.5 pt-3 border-t border-slate-100">
+              <button
+                type="button"
+                onClick={() => handleSaveQuestion(true)}
+                className="px-5 py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs sm:text-sm flex items-center gap-2 shadow-sm cursor-pointer"
+              >
+                <Save className="w-4 h-4" />
+                <span>{editingQId ? 'Simpan & Lanjut Input Baru' : 'Simpan & Input Soal Berikutnya'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleSaveQuestion(false)}
+                className="px-4 py-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs sm:text-sm cursor-pointer"
+              >
+                Simpan & Lihat Bank Soal
+              </button>
+
+              <button
+                type="button"
+                onClick={() => resetEditorForm(false)}
+                className="px-4 py-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 font-semibold text-xs cursor-pointer"
+              >
+                Bersihkan Form
+              </button>
+            </div>
           </div>
 
-          <textarea
-            rows={11}
-            value={bulkJsonInput}
-            onChange={(e) => setBulkJsonInput(e.target.value)}
-            className="w-full border border-slate-200 rounded-xl p-3 text-xs font-mono bg-slate-950 text-emerald-300"
-          />
+          {/* KOLOM KANAN: PRATINJAU TAMPILAN PESERTA (LIVE PREVIEW) */}
+          {showLivePreview && (
+            <div className="xl:col-span-5 bg-white rounded-2xl border border-slate-200 p-5 space-y-4 sticky top-20">
+              <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+                <div className="flex items-center gap-2">
+                  <Eye className="w-4 h-4 text-blue-600" />
+                  <span className="font-extrabold text-sm text-slate-900">Pratinjau Layar Ujian Peserta</span>
+                </div>
+                <span className="px-2.5 py-0.5 rounded-lg bg-blue-50 text-blue-700 font-bold text-xs">
+                  {livePreviewQuestion.category}
+                </span>
+              </div>
 
-          <button
-            onClick={handleBulkImportJson}
-            className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-1.5"
-          >
-            <Upload className="w-4 h-4" /> Import ke Paket Ini
-          </button>
+              <p className="text-xs sm:text-sm text-slate-800 leading-relaxed whitespace-pre-line">
+                {livePreviewQuestion.text}
+              </p>
+
+              {(livePreviewQuestion.questionSvg || livePreviewQuestion.questionImage) && (
+                <QuestionVisualRenderer
+                  svgString={livePreviewQuestion.questionSvg}
+                  imageUrl={livePreviewQuestion.questionImage}
+                  label="Preview Gambar Soal"
+                  onZoom={onZoom}
+                  sizeClass="max-h-44"
+                />
+              )}
+
+              <div className={livePreviewQuestion.options.some(o => o.svg || o.image) ? 'grid grid-cols-2 gap-2' : 'space-y-2'}>
+                {livePreviewQuestion.options.map((opt) => {
+                  const isTop = Number(opt.score) === 5;
+                  return (
+                    <div
+                      key={opt.key}
+                      className={`rounded-xl border p-2.5 text-xs flex items-start gap-2.5 ${
+                        isTop ? 'border-emerald-400 bg-emerald-50/60' : 'border-slate-200 bg-slate-50/50'
+                      }`}
+                    >
+                      <span className={`w-6 h-6 rounded-lg font-bold text-[11px] flex items-center justify-center shrink-0 ${
+                        isTop ? 'bg-emerald-600 text-white' : 'bg-slate-200 text-slate-700'
+                      }`}>
+                        {opt.key}
+                      </span>
+                      <div className="flex-1 space-y-1">
+                        {(opt.svg || opt.image) && (
+                          <QuestionVisualRenderer
+                            svgString={opt.svg}
+                            imageUrl={opt.image}
+                            label={`Opsi ${opt.key}`}
+                            onZoom={onZoom}
+                            sizeClass="h-16"
+                          />
+                        )}
+                        <div className="text-slate-800">{opt.text}</div>
+                      </div>
+                      <span className="text-[10px] font-extrabold px-1.5 py-0.5 rounded bg-white border border-slate-200 shrink-0">
+                        +{opt.score}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="pt-2 border-t border-slate-100">
+                <div className="text-[11px] font-bold text-slate-400 uppercase mb-1">Pratinjau Kartu Pembahasan:</div>
+                <AnswerCorrectionDetailCard
+                  question={livePreviewQuestion}
+                  chosenKey={currentCorrectKey}
+                  onZoom={onZoom}
+                />
+              </div>
+            </div>
+          )}
         </div>
       )}
 
-      {/* TAB 4: PENGATURAN PAKET, LOGIN GMAIL OAUTH, KUPON & PIN ADMIN */}
+      {/* ============================================================
+          TAB 2: TEMPEL CEPAT DARI MICROSOFT WORD / GOOGLE DOCS (TANPA JSON!)
+         ============================================================ */}
+      {adminTab === 'quickpaste' && (
+        <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="font-extrabold text-base text-slate-900">
+                Tempel Banyak Soal Langsung dari Word / Google Docs / Chat
+              </h2>
+              <p className="text-xs text-slate-500">
+                Tidak perlu format JSON! Cukup copy-paste naskah soal beserta pilihan A–E dan baris <strong>Kunci: B</strong> (atau <strong>Skor: A=5, B=4...</strong> untuk TKP). Pisahkan antarsoal dengan 1 baris kosong.
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <select
+                value={quickPasteDefaultCat}
+                onChange={(e) => setQuickPasteDefaultCat(e.target.value)}
+                className="border border-slate-300 rounded-xl px-3 py-1.5 text-xs font-bold bg-slate-50"
+              >
+                <option value="TWK">Default: TWK</option>
+                <option value="TIU">Default: TIU</option>
+                <option value="TKP">Default: TKP</option>
+              </select>
+              <button
+                type="button"
+                onClick={() => setQuickPasteText(QUICK_PASTE_SAMPLE_TEXT)}
+                className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold"
+              >
+                Muat Contoh Format Teks
+              </button>
+            </div>
+          </div>
+
+          <textarea
+            rows={13}
+            value={quickPasteText}
+            onChange={(e) => setQuickPasteText(e.target.value)}
+            placeholder="Tempel (Paste) naskah soal dari Word atau Google Docs di sini..."
+            className="w-full border border-slate-300 focus:border-blue-600 focus:outline-none rounded-2xl p-4 text-xs sm:text-sm font-mono leading-relaxed bg-slate-50"
+          />
+
+          <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-2xl bg-blue-50/70 border border-blue-200">
+            <div className="text-xs sm:text-sm font-bold text-blue-950">
+              Terdeteksi otomatis: <span className="text-blue-600 text-base font-black">{detectedQuickQuestions.length}</span> soal siap dimasukkan ke paket <em>"{activePkg.title}"</em>
+            </div>
+            <button
+              type="button"
+              onClick={handleImportQuickPaste}
+              disabled={detectedQuickQuestions.length === 0}
+              className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 text-white font-extrabold text-xs sm:text-sm flex items-center gap-2 cursor-pointer"
+            >
+              <Plus className="w-4 h-4" /> Masukkan {detectedQuickQuestions.length} Soal ke Paket
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ============================================================
+          TAB 3: UPLOAD FILE EXCEL (.CSV) ATAU IMPORT .JSON
+         ============================================================ */}
+      {adminTab === 'bulk' && (
+        <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 space-y-5">
+          {/* Kotak Upload File Excel CSV / JSON */}
+          <div className="p-5 rounded-2xl bg-slate-50 border-2 border-dashed border-slate-300 flex flex-col sm:flex-row items-center justify-between gap-4">
+            <div className="space-y-1">
+              <div className="font-extrabold text-sm text-slate-900">
+                Upload File Soal dari Excel (.CSV) atau (.JSON)
+              </div>
+              <p className="text-xs text-slate-500">
+                Unduh template Excel CSV terlebih dahulu, isi 110 soal di Microsoft Excel / Google Sheets, lalu upload kembali ke sini.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={handleDownloadCSVTemplate}
+                className="px-3.5 py-2.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+              >
+                <Download className="w-3.5 h-3.5 text-emerald-600" /> Download Template Excel (.CSV)
+              </button>
+
+              <label className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer">
+                <Upload className="w-3.5 h-3.5" /> Pilih File .CSV / .JSON
+                <input
+                  type="file"
+                  accept=".csv,.json"
+                  className="hidden"
+                  onChange={(e) => {
+                    handleFileImportUpload(e.target.files?.[0]);
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+            </div>
+          </div>
+
+          {/* Editor JSON Manual */}
+          <div className="space-y-3 pt-2 border-t border-slate-100">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="font-bold text-sm text-slate-900">Atau Tempel Kode Array JSON</h3>
+                <p className="text-xs text-slate-500">Cocok untuk mengimpor soal lengkap termasuk kode gambar vektor TIU Figural SVG</p>
+              </div>
+              <button
+                onClick={() => setBulkJsonInput(JSON.stringify(READY_IMPORT_JSON_TEMPLATE, null, 2))}
+                className="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-semibold"
+              >
+                Muat Contoh JSON
+              </button>
+            </div>
+
+            <textarea
+              rows={9}
+              value={bulkJsonInput}
+              onChange={(e) => setBulkJsonInput(e.target.value)}
+              className="w-full border border-slate-200 rounded-xl p-3 text-xs font-mono bg-slate-950 text-emerald-300"
+            />
+
+            <button
+              onClick={handleBulkImportJson}
+              className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+            >
+              <FileJson className="w-4 h-4" /> Masukkan JSON ke Paket Ini
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ============================================================
+          TAB 4: DAFTAR BANK SOAL (CARI, FILTER, EDIT, DUPLIKAT, KOSONGKAN)
+         ============================================================ */}
+      {adminTab === 'list' && (
+        <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
+            {/* Pencarian & Filter Kategori */}
+            <div className="flex flex-wrap items-center gap-2 flex-1">
+              <div className="relative min-w-[210px] flex-1 max-w-xs">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={bankSearch}
+                  onChange={(e) => setBankSearch(e.target.value)}
+                  placeholder="Cari kata kunci soal..."
+                  className="w-full border border-slate-200 rounded-xl pl-8 pr-3 py-1.5 text-xs focus:outline-none focus:border-blue-500"
+                />
+              </div>
+
+              <div className="flex flex-wrap gap-1">
+                {[
+                  { id: 'ALL', label: `Semua (${qList.length})` },
+                  { id: 'TWK', label: `TWK (${twkCount})` },
+                  { id: 'TIU', label: `TIU (${tiuCount})` },
+                  { id: 'FIGURAL', label: `Gambar (${figCount})` },
+                  { id: 'TKP', label: `TKP (${tkpCount})` }
+                ].map((f) => (
+                  <button
+                    key={f.id}
+                    onClick={() => setBankCatFilter(f.id)}
+                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition ${
+                      bankCatFilter === f.id
+                        ? 'bg-slate-900 text-white'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* Tombol Aksi Bank Soal */}
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                onClick={() => {
+                  resetEditorForm(false);
+                  setAdminTab('editor');
+                }}
+                className="px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" /> Input Soal Baru
+              </button>
+
+              {qList.length > 0 && (
+                !confirmClearAll ? (
+                  <button
+                    onClick={() => setConfirmClearAll(true)}
+                    className="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold"
+                  >
+                    Kosongkan Paket
+                  </button>
+                ) : (
+                  <div className="flex items-center gap-1 bg-rose-100 px-2.5 py-1 rounded-xl">
+                    <span className="text-[11px] font-bold text-rose-900">Hapus {qList.length} soal?</span>
+                    <button
+                      onClick={() => {
+                        updateActivePackage(p => ({ ...p, questions: [] }));
+                        setConfirmClearAll(false);
+                        showToast('Seluruh soal pada paket ini telah dikosongkan.');
+                      }}
+                      className="px-2 py-0.5 rounded bg-rose-600 text-white text-[11px] font-bold"
+                    >
+                      Ya
+                    </button>
+                    <button
+                      onClick={() => setConfirmClearAll(false)}
+                      className="px-2 py-0.5 rounded bg-white text-slate-700 text-[11px] font-bold"
+                    >
+                      Batal
+                    </button>
+                  </div>
+                )
+              )}
+            </div>
+          </div>
+
+          {filteredBankList.length === 0 ? (
+            <div className="text-center py-12 space-y-3">
+              <p className="text-xs sm:text-sm text-slate-400">
+                {qList.length === 0
+                  ? 'Paket ini belum memiliki soal. Mulai masukkan soal buatan Anda sekarang!'
+                  : 'Tidak ditemukan soal yang cocok dengan filter pencarian.'}
+              </p>
+              {qList.length === 0 && (
+                <button
+                  onClick={() => setAdminTab('editor')}
+                  className="px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold"
+                >
+                  + Masukkan Soal Pertama
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="divide-y divide-slate-100 max-h-[500px] overflow-y-auto">
+              {filteredBankList.map(({ q, originalIdx }) => {
+                const bestOpt = (q.options || []).reduce(
+                  (best, curr) => (Number(curr.score || 0) > Number(best?.score || 0) ? curr : best),
+                  q.options?.[0]
+                );
+                return (
+                  <div key={q.id} className="py-3 flex items-center justify-between gap-3 text-xs hover:bg-slate-50/80 px-2 rounded-xl">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="font-extrabold text-slate-400 w-9 shrink-0">#{originalIdx + 1}</span>
+                      <span className={`px-2 py-0.5 rounded font-bold shrink-0 ${
+                        q.category === 'TWK'
+                          ? 'bg-blue-50 text-blue-700'
+                          : q.category === 'TIU'
+                          ? 'bg-indigo-50 text-indigo-700'
+                          : 'bg-emerald-50 text-emerald-700'
+                      }`}>
+                        {q.category}
+                      </span>
+                      {isQuestionFigural(q) && (
+                        <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-800 font-bold shrink-0">Gambar</span>
+                      )}
+                      <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-600 font-bold shrink-0">
+                        Kunci: {bestOpt?.key}
+                      </span>
+                      <span className="truncate text-slate-800 font-medium">{q.text}</span>
+                    </div>
+
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        onClick={() => handleLoadQuestionToEdit(q)}
+                        className="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 font-bold cursor-pointer"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        onClick={() => {
+                          const cloned = { ...q, id: `${activePkg.id}_dup_${Date.now()}` };
+                          updateActivePackage(p => {
+                            const next = [...(p.questions || [])];
+                            next.splice(originalIdx + 1, 0, cloned);
+                            return { ...p, questions: next };
+                          });
+                          showToast(`Soal #${originalIdx + 1} diduplikat.`);
+                        }}
+                        className="px-2 py-1 rounded-lg bg-slate-100 text-slate-600 hover:bg-slate-200 font-semibold cursor-pointer"
+                        title="Duplikat Soal"
+                      >
+                        Copy
+                      </button>
+                      <button
+                        onClick={() => {
+                          updateActivePackage(p => ({
+                            ...p,
+                            questions: (p.questions || []).filter(item => item.id !== q.id)
+                          }));
+                          showToast(`Soal #${originalIdx + 1} dihapus.`);
+                        }}
+                        className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer"
+                        title="Hapus Soal"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ============================================================
+          TAB 5: PENGATURAN PAKET, DATABASE HOSTINGER, GMAIL & PIN
+         ============================================================ */}
       {adminTab === 'settings' && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-          {/* Pengaturan Info, Harga Paket & Login Gmail */}
+          {/* Kolom Kiri: Info Paket & Koneksi Database Server Hostinger */}
           <div className="space-y-5">
             <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
-              <h3 className="font-bold text-sm text-slate-900">Info & Harga Paket Aktif</h3>
+              <div className="flex items-center justify-between">
+                <h3 className="font-bold text-sm text-slate-900">Info & Harga Paket Aktif</h3>
+                {packages.length > 1 && (
+                  <button
+                    onClick={() => {
+                      const remaining = packages.filter(p => p.id !== activePkg.id);
+                      setPackages(remaining);
+                      setSelectedPkgId(remaining[0]?.id || '');
+                      showToast('Paket berhasil dihapus.');
+                    }}
+                    className="text-xs font-bold text-rose-600 hover:underline"
+                  >
+                    Hapus Paket Ini
+                  </button>
+                )}
+              </div>
               <div>
                 <label className="text-xs text-slate-500 block mb-1">Judul Paket</label>
                 <input
@@ -5414,6 +6462,15 @@ function AdminCMSPanel({
                   value={activePkg.title}
                   onChange={(e) => updateActivePackage(p => ({ ...p, title: e.target.value }))}
                   className="w-full border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold"
+                />
+              </div>
+              <div>
+                <label className="text-xs text-slate-500 block mb-1">Deskripsi Singkat Paket</label>
+                <input
+                  type="text"
+                  value={activePkg.subtitle || ''}
+                  onChange={(e) => updateActivePackage(p => ({ ...p, subtitle: e.target.value }))}
+                  className="w-full border border-slate-200 rounded-xl px-3 py-2 text-xs"
                 />
               </div>
               <div className="grid grid-cols-2 gap-3">
@@ -5427,7 +6484,7 @@ function AdminCMSPanel({
                   />
                 </div>
                 <div>
-                  <label className="text-xs text-slate-500 block mb-1">Harga (0 = Gratis)</label>
+                  <label className="text-xs text-slate-500 block mb-1">Harga (0 = Tiket Gratis)</label>
                   <input
                     type="number"
                     value={activePkg.price}
@@ -5441,7 +6498,46 @@ function AdminCMSPanel({
               </div>
             </div>
 
-            {/* Pengaturan Integrasi Login Gmail (Google OAuth) */}
+            {/* Sinkronisasi Database MySQL Hostinger */}
+            <div className="bg-white rounded-2xl border border-emerald-200 p-5 space-y-3">
+              <div className="flex items-center gap-2">
+                <Database className="w-4 h-4 text-emerald-600" />
+                <h3 className="font-bold text-sm text-slate-900">Koneksi Database Server (Hostinger MySQL API)</h3>
+              </div>
+              <p className="text-[11px] text-slate-500 leading-relaxed">
+                Jika Anda sudah memasang file <code>api/index.php</code> di Hostinger, masukkan URL-nya di bawah ini agar soal yang Anda input langsung tayang ke HP seluruh peserta secara online.
+              </p>
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={tempApiUrl}
+                  onChange={(e) => setTempApiUrl(e.target.value)}
+                  placeholder="https://domainanda.com/api/index.php"
+                  className="flex-1 border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono"
+                />
+                <button
+                  onClick={() => {
+                    setHostingerApiUrl(tempApiUrl.trim());
+                    showToast('URL API Database disimpan!');
+                  }}
+                  className="px-3.5 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold"
+                >
+                  Simpan
+                </button>
+              </div>
+              <button
+                onClick={handleSyncToHostingerServer}
+                disabled={isSyncingServer}
+                className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-extrabold flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                {isSyncingServer ? 'Mengirim Soal ke Server...' : 'Publikasikan Semua Paket & Soal ke Server Sekarang'}
+              </button>
+            </div>
+          </div>
+
+          {/* Kolom Kanan: Login Gmail, PIN Admin & Kupon */}
+          <div className="space-y-5">
             <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-3">
               <div className="flex items-center gap-2">
                 <GoogleColorIcon className="w-4 h-4" />
@@ -5462,7 +6558,7 @@ function AdminCMSPanel({
 
               <div className="pt-1 space-y-1.5">
                 <label className="text-xs text-slate-500 block">
-                  Google OAuth Client ID (Opsional — untuk Pop-up Resmi Google di Vercel)
+                  Google OAuth Client ID (Opsional — Pop-up Resmi Google)
                 </label>
                 <div className="flex gap-2">
                   <input
@@ -5482,83 +6578,79 @@ function AdminCMSPanel({
                     Simpan
                   </button>
                 </div>
-                <p className="text-[11px] text-slate-400 leading-relaxed">
-                  Jika dikosongkan, sistem otomatis menggunakan form login verifikasi <strong>@gmail.com</strong> bawaan.
-                </p>
-              </div>
-            </div>
-          </div>
-
-          {/* Pengaturan Kupon & PIN Admin */}
-          <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4 self-start">
-            <div className="space-y-2">
-              <h3 className="font-bold text-sm text-slate-900">Ubah PIN Rahasia Admin</h3>
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={newPinInput}
-                  onChange={(e) => setNewPinInput(e.target.value)}
-                  placeholder={`PIN saat ini: ${adminPin}`}
-                  className="flex-1 border border-slate-200 rounded-xl px-3 py-2 text-xs"
-                />
-                <button
-                  onClick={() => {
-                    if (newPinInput.trim().length >= 4) {
-                      setAdminPin(newPinInput.trim());
-                      setNewPinInput('');
-                      showToast('PIN Admin berhasil diperbarui!');
-                    } else {
-                      showToast('PIN minimal 4 karakter.', 'error');
-                    }
-                  }}
-                  className="px-3.5 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold"
-                >
-                  Simpan PIN
-                </button>
               </div>
             </div>
 
-            <div className="space-y-2 pt-2 border-t border-slate-100">
-              <h3 className="font-bold text-sm text-slate-900">Kupon Diskon ({coupons.length})</h3>
-              <div className="flex gap-2">
-                <input
-                  type="text"
-                  value={newCouponCode}
-                  onChange={(e) => setNewCouponCode(e.target.value)}
-                  placeholder="KODEBARU"
-                  className="flex-1 border border-slate-200 rounded-xl px-3 py-1.5 text-xs uppercase font-bold"
-                />
-                <input
-                  type="number"
-                  value={newCouponPct}
-                  onChange={(e) => setNewCouponPct(Number(e.target.value))}
-                  className="w-16 border border-slate-200 rounded-xl px-2 py-1.5 text-xs text-center font-bold"
-                />
-                <button
-                  onClick={() => {
-                    const clean = newCouponCode.trim().toUpperCase();
-                    if (!clean) return;
-                    setCoupons(prev => [...prev, { code: clean, discountPercent: newCouponPct, description: `Diskon ${newCouponPct}%` }]);
-                    setNewCouponCode('');
-                    showToast(`Kupon ${clean} ditambahkan!`);
-                  }}
-                  className="px-3 py-1.5 rounded-xl bg-blue-600 text-white text-xs font-bold"
-                >
-                  +
-                </button>
+            <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+              <div className="space-y-2">
+                <h3 className="font-bold text-sm text-slate-900">Ubah PIN Rahasia Admin</h3>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={newPinInput}
+                    onChange={(e) => setNewPinInput(e.target.value)}
+                    placeholder={`PIN aktif saat ini: ${adminPin}`}
+                    className="flex-1 border border-slate-200 rounded-xl px-3 py-2 text-xs"
+                  />
+                  <button
+                    onClick={() => {
+                      if (newPinInput.trim().length >= 4) {
+                        setAdminPin(newPinInput.trim());
+                        setNewPinInput('');
+                        showToast('PIN Admin berhasil diperbarui!');
+                      } else {
+                        showToast('PIN minimal 4 karakter.', 'error');
+                      }
+                    }}
+                    className="px-3.5 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold"
+                  >
+                    Simpan PIN
+                  </button>
+                </div>
               </div>
-              <div className="flex flex-wrap gap-1.5 pt-1">
-                {coupons.map(c => (
-                  <span key={c.code} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 text-xs font-bold">
-                    {c.code} (-{c.discountPercent}%)
-                    <button
-                      onClick={() => setCoupons(prev => prev.filter(x => x.code !== c.code))}
-                      className="text-rose-500 hover:text-rose-700"
-                    >
-                      ×
-                    </button>
-                  </span>
-                ))}
+
+              <div className="space-y-2 pt-2 border-t border-slate-100">
+                <h3 className="font-bold text-sm text-slate-900">Kupon Diskon ({coupons.length})</h3>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={newCouponCode}
+                    onChange={(e) => setNewCouponCode(e.target.value)}
+                    placeholder="KODEBARU"
+                    className="flex-1 border border-slate-200 rounded-xl px-3 py-1.5 text-xs uppercase font-bold"
+                  />
+                  <input
+                    type="number"
+                    value={newCouponPct}
+                    onChange={(e) => setNewCouponPct(Number(e.target.value))}
+                    className="w-16 border border-slate-200 rounded-xl px-2 py-1.5 text-xs text-center font-bold"
+                  />
+                  <button
+                    onClick={() => {
+                      const clean = newCouponCode.trim().toUpperCase();
+                      if (!clean) return;
+                      setCoupons(prev => [...prev, { code: clean, discountPercent: newCouponPct, description: `Diskon ${newCouponPct}%` }]);
+                      setNewCouponCode('');
+                      showToast(`Kupon ${clean} ditambahkan!`);
+                    }}
+                    className="px-3 py-1.5 rounded-xl bg-blue-600 text-white text-xs font-bold"
+                  >
+                    +
+                  </button>
+                </div>
+                <div className="flex flex-wrap gap-1.5 pt-1">
+                  {coupons.map(c => (
+                    <span key={c.code} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-100 text-xs font-bold">
+                      {c.code} (-{c.discountPercent}%)
+                      <button
+                        onClick={() => setCoupons(prev => prev.filter(x => x.code !== c.code))}
+                        className="text-rose-500 hover:text-rose-700"
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                </div>
               </div>
             </div>
           </div>
