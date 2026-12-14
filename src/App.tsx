@@ -9,7 +9,8 @@ import {
   BookMarked, Image as ImageIcon, ZoomIn, Wand2,
   Award, X, Edit3, Grid, LogOut, Mail, BarChart3, Check,
   ArrowRight, Users, Target, HelpCircle, Maximize2, Minimize2,
-  Search, Download, FileText, Database, Save
+  Search, Download, FileText, Database, Save,
+  Key, MessageCircle, CreditCard, ExternalLink
 } from 'lucide-react';
 
 // ==========================================
@@ -1714,8 +1715,127 @@ function decodeGoogleCredential(jwtToken) {
 }
 
 // ==========================================
+// HELPER KONFIGURASI PEMBAYARAN MANUAL & GENERATOR KODE AKTIVASI VIP
+// ==========================================
+function readRuntimeEnv(key) {
+  try {
+    if (typeof window !== 'undefined' && window.__ENV__ && window.__ENV__[key] !== undefined) {
+      return String(window.__ENV__[key]);
+    }
+  } catch (e) {}
+  try {
+    if (typeof process !== 'undefined' && process.env && process.env[key] !== undefined) {
+      return String(process.env[key]);
+    }
+  } catch (e) {}
+  try {
+    // Evaluasi dinamis agar bundler dengan target ES2015 tidak menandai import.meta sebagai warning
+    const viteEnv = new Function('try { return import.meta.env; } catch (e) { return null; }')();
+    if (viteEnv && viteEnv[key] !== undefined) {
+      return String(viteEnv[key]);
+    }
+  } catch (e) {}
+  return '';
+}
+
+function getDefaultPaymentSettings() {
+  return {
+    whatsappNumber: readRuntimeEnv('VITE_ADMIN_WA') || '6281234567890',
+    qrisMerchantName: readRuntimeEnv('VITE_QRIS_MERCHANT') || 'GARUDA ASN EDUKASI',
+    qrisImageUrl: readRuntimeEnv('VITE_QRIS_IMAGE_URL') || '',
+    bankName: readRuntimeEnv('VITE_BANK_NAME') || 'BCA / SeaBank',
+    bankNumber: readRuntimeEnv('VITE_BANK_NUMBER') || '1234567890',
+    bankHolder: readRuntimeEnv('VITE_BANK_HOLDER') || 'Admin GarudaASN',
+    vipSecret: readRuntimeEnv('VITE_VIP_SECRET') || 'GARUDA2026VIP'
+  };
+}
+
+function normalizeWhatsappNumber(raw) {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (!digits) return '6281234567890';
+  if (digits.startsWith('0')) return '62' + digits.slice(1);
+  if (digits.startsWith('8')) return '62' + digits;
+  return digits;
+}
+
+// Menghasilkan Kode Aktivasi VIP unik yang terikat pada Email Gmail + Paket (Anti-Sharing & Jalan Tanpa Database)
+function generateVipActivationCode(emailOrUid, packageId, secretKey = 'GARUDA2026VIP') {
+  const identity = String(emailOrUid || 'guest').trim().toLowerCase();
+  const pkg = String(packageId || 'ALL_VIP').trim().toLowerCase();
+  const sec = String(secretKey || 'GARUDA2026VIP').trim();
+  const seed1 = `${identity}|${pkg}|${sec}`;
+  const seed2 = `${sec}|${pkg}|${identity}|v1`;
+  const chars = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+
+  let h1 = 0x811c9dc5;
+  for (let i = 0; i < seed1.length; i++) {
+    h1 ^= seed1.charCodeAt(i);
+    h1 = Math.imul(h1, 0x01000193) >>> 0;
+  }
+
+  let h2 = 0x811c9dc5;
+  for (let i = 0; i < seed2.length; i++) {
+    h2 ^= seed2.charCodeAt(i);
+    h2 = Math.imul(h2, 0x01000193) >>> 0;
+  }
+
+  let part1 = '';
+  let part2 = '';
+  for (let i = 0; i < 4; i++) {
+    part1 += chars[(h1 >>> (i * 5)) % chars.length];
+    part2 += chars[(h2 >>> (i * 5)) % chars.length];
+  }
+  return `VIP-${part1}-${part2}`;
+}
+
+// ==========================================
 // 8. KOMPONEN UTAMA APLIKASI (HOMEPAGE GAYA REKRUTMENCPNS.ID + LOGIN GMAIL)
 // ==========================================
+class AppErrorBoundary extends React.Component {
+  constructor(props) {
+    super(props);
+    this.state = { hasError: false, errorMessage: '' };
+  }
+
+  static getDerivedStateFromError(error) {
+    return {
+      hasError: true,
+      errorMessage: error?.message || 'Terjadi gangguan tak terduga pada tampilan aplikasi.'
+    };
+  }
+
+  componentDidCatch(error, info) {
+    console.error('AppErrorBoundary caught error:', error, info);
+  }
+
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-screen w-full bg-slate-50 text-slate-800 flex items-center justify-center p-6">
+          <div className="max-w-md w-full bg-white rounded-2xl border border-slate-200 shadow-lg p-6 space-y-4 text-center">
+            <div className="w-12 h-12 rounded-2xl bg-rose-100 text-rose-600 flex items-center justify-center mx-auto">
+              <AlertTriangle className="w-6 h-6" />
+            </div>
+            <h2 className="text-base font-extrabold text-slate-900">Tampilan Perlu Dimuat Ulang</h2>
+            <p className="text-xs text-slate-600 leading-relaxed">{this.state.errorMessage}</p>
+            <button
+              type="button"
+              onClick={() => {
+                this.setState({ hasError: false, errorMessage: '' });
+                window.location.reload();
+              }}
+              className="w-full py-2.5 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition cursor-pointer"
+            >
+              Muat Ulang Aplikasi
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export default function App() {
   const STORAGE_KEYS = {
     PROFILE: 'garuda_asn_profile_v3',
@@ -1730,13 +1850,33 @@ export default function App() {
     ACTIVE_EXAM: 'garuda_asn_active_exam_v3',
     LAST_RESULT: 'garuda_asn_last_result_v3',
     ADMIN_PIN: 'garuda_asn_pin_v3',
-    API_URL: 'garuda_asn_api_url_v3'
+    API_URL: 'garuda_asn_api_url_v3',
+    PAYMENT_SETTINGS: 'garuda_asn_payment_cfg_v3',
+    VIP_VOUCHERS: 'garuda_asn_vip_vouchers_v3'
   };
+
+  // --- Pengaturan Pembayaran QRIS Pribadi, Rekening & WhatsApp Admin ---
+  const [paymentSettings, setPaymentSettings] = useState(() => {
+    const defaults = getDefaultPaymentSettings();
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.PAYMENT_SETTINGS);
+      if (saved) return { ...defaults, ...JSON.parse(saved) };
+    } catch (e) {}
+    return defaults;
+  });
+
+  const [vipVouchers, setVipVouchers] = useState(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEYS.VIP_VOUCHERS);
+      if (saved) return JSON.parse(saved);
+    } catch (e) {}
+    return [];
+  });
 
   // --- URL API Database Server (Opsional untuk Hostinger MySQL) ---
   const [hostingerApiUrl, setHostingerApiUrl] = useState(() => {
     try {
-      const envUrl = (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.VITE_API_URL) || '';
+      const envUrl = readRuntimeEnv('VITE_API_URL');
       return localStorage.getItem(STORAGE_KEYS.API_URL) || envUrl;
     } catch (e) {
       return '';
@@ -1762,7 +1902,7 @@ export default function App() {
 
   const [googleClientId, setGoogleClientId] = useState(() => {
     try {
-      const envCid = (typeof import.meta !== 'undefined' && import.meta.env && import.meta.env.VITE_GOOGLE_CLIENT_ID) || '';
+      const envCid = readRuntimeEnv('VITE_GOOGLE_CLIENT_ID');
       return localStorage.getItem(STORAGE_KEYS.GOOGLE_CLIENT_ID) || envCid;
     } catch (e) {
       return '';
@@ -1880,6 +2020,12 @@ export default function App() {
   useEffect(() => {
     try { localStorage.setItem(STORAGE_KEYS.TRANSACTIONS, JSON.stringify(transactions)); } catch (e) {}
   }, [transactions]);
+  useEffect(() => {
+    try { localStorage.setItem(STORAGE_KEYS.PAYMENT_SETTINGS, JSON.stringify(paymentSettings)); } catch (e) {}
+  }, [paymentSettings]);
+  useEffect(() => {
+    try { localStorage.setItem(STORAGE_KEYS.VIP_VOUCHERS, JSON.stringify(vipVouchers)); } catch (e) {}
+  }, [vipVouchers]);
 
   // --- Navigasi & Akses Rahasia Admin ---
   const [role, setRole] = useState('peserta');
@@ -1937,6 +2083,10 @@ export default function App() {
         if (Array.isArray(data.packages) && data.packages.length > 0) setPackages(data.packages);
         if (Array.isArray(data.coupons) && data.coupons.length > 0) setCoupons(data.coupons);
         if (Array.isArray(data.leaderboard) && data.leaderboard.length > 0) setLeaderboard(data.leaderboard);
+        if (data.paymentSettings && typeof data.paymentSettings === 'object') {
+          setPaymentSettings(prev => ({ ...prev, ...data.paymentSettings }));
+        }
+        if (Array.isArray(data.vipVouchers)) setVipVouchers(data.vipVouchers);
       } catch (e) {}
     })();
     return () => { cancelled = true; };
@@ -2193,333 +2343,144 @@ export default function App() {
   const [aiAnalysis, setAiAnalysis] = useState('');
   const [isAnalyzingAI, setIsAnalyzingAI] = useState(false);
 
-  // --- State Checkout QRIS ---
+  // --- Helper Durasi, Filter Katalog & Sesi Ujian ---
+  const getEffectiveDurationMinutes = (pkg, schemeId = 'UMUM') => {
+    const baseDur = Number(pkg?.durationMinutes || 100);
+    const qLen = (pkg?.questions || []).length;
+    if (schemeId === 'DISABILITAS' && disabilityExtraTime && (qLen >= 100 || pkg?.lockOfficialBKN)) {
+      return Math.max(baseDur, 130);
+    }
+    return baseDur;
+  };
+
+  const filteredCatalogPackages = useMemo(() => {
+    if (catalogTabFilter === 'FREE') return packages.filter(p => Boolean(p.isFree));
+    if (catalogTabFilter === 'VIP') return packages.filter(p => !p.isFree);
+    return packages;
+  }, [packages, catalogTabFilter]);
+
+  const reviewSourcePackage = useMemo(() => {
+    if (!lastResult) return null;
+    const matched = packages.find(p => p.id === lastResult.packageId);
+    if (matched) return matched;
+    if (Array.isArray(lastResult.questionsSnapshot) && lastResult.questionsSnapshot.length > 0) {
+      return {
+        id: lastResult.packageId || 'snapshot-pkg',
+        title: lastResult.packageTitle || 'Paket Tryout',
+        questions: lastResult.questionsSnapshot
+      };
+    }
+    return packages[0] || null;
+  }, [lastResult, packages]);
+
+  const persistExamImmediate = (
+    nextAnswers,
+    nextDoubtful,
+    nextChecked,
+    nextIdx,
+    nextRemaining = remainingSec,
+    pkgOverride = activeExamPkg,
+    modeOverride = examMode,
+    schemeOverride = activeExamScheme,
+    startedAtOverride = examStartedAt
+  ) => {
+    if (!pkgOverride) return;
+    try {
+      localStorage.setItem(
+        STORAGE_KEYS.ACTIVE_EXAM,
+        JSON.stringify({
+          packageId: pkgOverride.id,
+          questionsSnapshot: pkgOverride.questions || [],
+          packageTitle: pkgOverride.title,
+          mode: modeOverride,
+          schemeId: schemeOverride,
+          currentQIndex: nextIdx,
+          answers: nextAnswers,
+          doubtful: nextDoubtful,
+          checkedQuestions: nextChecked,
+          remainingSec: nextRemaining,
+          examStartedAt: startedAtOverride || Date.now()
+        })
+      );
+    } catch (e) {}
+  };
+
+  const beginExamSession = (pkg, mode = 'cat') => {
+    if (!pkg || !Array.isArray(pkg.questions) || pkg.questions.length === 0) {
+      showToast('Paket ini belum memiliki soal.', 'error');
+      return;
+    }
+    const durMin = getEffectiveDurationMinutes(pkg, selectedSchemeId);
+    const totalSec = Math.max(60, durMin * 60);
+    const nowTs = Date.now();
+
+    setActiveExamPkg(pkg);
+    setExamMode(mode);
+    setActiveExamScheme(selectedSchemeId);
+    setCurrentQIndex(0);
+    setNavSectionTab('ALL');
+    setAnswers({});
+    setDoubtful({});
+    setCheckedQuestions({});
+    setRemainingSec(totalSec);
+    setExamStartedAt(nowTs);
+    setRestoredBanner(false);
+    setConfirmFinishModal(false);
+    setActiveView('exam');
+    persistExamImmediate({}, {}, {}, 0, totalSec, pkg, mode, selectedSchemeId, nowTs);
+  };
+
+  const startSession = (pkg, mode = 'cat') => {
+    requireAuthOrRun(() => beginExamSession(pkg, mode));
+  };
+
+  const selectOption = (questionId, optKey) => {
+    const nextAnswers = { ...answers, [questionId]: optKey };
+    let nextChecked = checkedQuestions;
+    if (examMode === 'practice' && instantCheckPractice) {
+      nextChecked = { ...checkedQuestions, [questionId]: true };
+    }
+    setAnswers(nextAnswers);
+    setCheckedQuestions(nextChecked);
+    persistExamImmediate(nextAnswers, doubtful, nextChecked, currentQIndex);
+  };
+
+  const toggleDoubtful = (questionId) => {
+    const nextDoubtful = { ...doubtful, [questionId]: !doubtful[questionId] };
+    setDoubtful(nextDoubtful);
+    persistExamImmediate(answers, nextDoubtful, checkedQuestions, currentQIndex);
+  };
+
+  const handleCheckAnswerNow = (questionId) => {
+    const nextChecked = { ...checkedQuestions, [questionId]: true };
+    setCheckedQuestions(nextChecked);
+    persistExamImmediate(answers, doubtful, nextChecked, currentQIndex);
+  };
+
+  const handleResetQuestionPractice = (questionId) => {
+    const nextAnswers = { ...answers };
+    const nextChecked = { ...checkedQuestions };
+    delete nextAnswers[questionId];
+    delete nextChecked[questionId];
+    setAnswers(nextAnswers);
+    setCheckedQuestions(nextChecked);
+    persistExamImmediate(nextAnswers, doubtful, nextChecked, currentQIndex);
+  };
+
+  // --- State Checkout QRIS & Aktivasi VIP ---
   const [checkoutPkg, setCheckoutPkg] = useState(null);
   const [couponInput, setCouponInput] = useState('');
   const [appliedDiscount, setAppliedDiscount] = useState(null);
-  const [qrisCountdown, setQrisCountdown] = useState(900);
+  const [activationCodeInput, setActivationCodeInput] = useState('');
+  const [activationError, setActivationError] = useState('');
+  const activationInputRef = useRef(null);
 
   // --- Leaderboard Filter ---
   const [selectedLbPkgId, setSelectedLbPkgId] = useState('pkg-official-110');
 
   // ==========================================
-  // 9. PEMULIHAN SESI UJIAN OTOMATIS (ANTI-REFRESH)
+  // 11. CHECKOUT QRIS PRIBADI, KONFIRMASI WHATSAPP & KODE AKTIVASI VIP
   // ==========================================
-  const saveLightweightActiveExam = (payload) => {
-    try {
-      const slim = {
-        pkgId: payload.pkg?.id,
-        examMode: payload.examMode,
-        schemeId: payload.schemeId,
-        answers: payload.answers,
-        doubtful: payload.doubtful,
-        checkedQuestions: payload.checkedQuestions,
-        currentQIndex: payload.currentQIndex,
-        remainingSec: payload.remainingSec,
-        examStartedAt: payload.examStartedAt
-      };
-      localStorage.setItem(STORAGE_KEYS.ACTIVE_EXAM, JSON.stringify(slim));
-    } catch (e) {}
-  };
-
-  useEffect(() => {
-    try {
-      const savedRaw = localStorage.getItem(STORAGE_KEYS.ACTIVE_EXAM);
-      if (savedRaw) {
-        const saved = JSON.parse(savedRaw);
-        const foundPkg = packages.find(p => p.id === saved.pkgId);
-        if (foundPkg && saved.remainingSec > 0) {
-          setActiveExamPkg(foundPkg);
-          setExamMode(saved.examMode || 'cat');
-          setActiveExamScheme(saved.schemeId || 'UMUM');
-          setAnswers(saved.answers || {});
-          setDoubtful(saved.doubtful || {});
-          setCheckedQuestions(saved.checkedQuestions || {});
-          setCurrentQIndex(saved.currentQIndex || 0);
-          setRemainingSec(saved.remainingSec);
-          setExamStartedAt(saved.examStartedAt || Date.now());
-          setActiveView('exam');
-          setRestoredBanner(true);
-        } else {
-          localStorage.removeItem(STORAGE_KEYS.ACTIVE_EXAM);
-        }
-      }
-    } catch (e) {}
-  }, []);
-
-  useEffect(() => {
-    if (activeView !== 'exam' || !activeExamPkg) return;
-    const timer = setInterval(() => {
-      setRemainingSec((prev) => {
-        const next = prev - 1;
-        saveLightweightActiveExam({
-          pkg: activeExamPkg,
-          examMode,
-          schemeId: activeExamScheme,
-          answers,
-          doubtful,
-          checkedQuestions,
-          currentQIndex,
-          remainingSec: Math.max(0, next),
-          examStartedAt
-        });
-        if (next <= 0) {
-          clearInterval(timer);
-          handleSubmitExam(true);
-          return 0;
-        }
-        return next;
-      });
-    }, 1000);
-    return () => clearInterval(timer);
-  }, [activeView, activeExamPkg, examMode, activeExamScheme, answers, doubtful, checkedQuestions, currentQIndex, examStartedAt]);
-
-  const persistExamImmediate = (nextAnswers, nextDoubtful, nextChecked, nextIndex) => {
-    if (!activeExamPkg) return;
-    saveLightweightActiveExam({
-      pkg: activeExamPkg,
-      examMode,
-      schemeId: activeExamScheme,
-      answers: nextAnswers,
-      doubtful: nextDoubtful,
-      checkedQuestions: nextChecked,
-      currentQIndex: nextIndex,
-      remainingSec,
-      examStartedAt
-    });
-  };
-
-  // ==========================================
-  // 10. LOGIKA UJIAN, LATIHAN SANTAI & SKORING
-  // ==========================================
-  const getEffectiveDurationMinutes = (pkg, schemeId) => {
-    const is110 = (pkg.questions?.length === 110) || pkg.lockOfficialBKN;
-    if (is110 && schemeId === 'DISABILITAS' && disabilityExtraTime) return 130;
-    if (is110) return pkg.durationMinutes || 100;
-    return pkg.durationMinutes || 30;
-  };
-
-  const startSession = (pkg, mode = 'cat') => {
-    requireAuthOrRun(() => {
-      const durMin = getEffectiveDurationMinutes(pkg, selectedSchemeId);
-      const totalSeconds = durMin * 60;
-
-      setExamMode(mode);
-      setInstantCheckPractice(true);
-      setActiveExamPkg(pkg);
-      setActiveExamScheme(selectedSchemeId);
-      setCurrentQIndex(0);
-      setNavSectionTab('ALL');
-      setAnswers({});
-      setDoubtful({});
-      setCheckedQuestions({});
-      setRemainingSec(totalSeconds);
-      setExamStartedAt(Date.now());
-      setRestoredBanner(false);
-      setMobileDrawerOpen(false);
-      setAiAnalysis('');
-      setActiveView('exam');
-
-      saveLightweightActiveExam({
-        pkg,
-        examMode: mode,
-        schemeId: selectedSchemeId,
-        answers: {},
-        doubtful: {},
-        checkedQuestions: {},
-        currentQIndex: 0,
-        remainingSec: totalSeconds,
-        examStartedAt: Date.now()
-      });
-    });
-  };
-
-  const selectOption = (qId, optKey) => {
-    if (examMode === 'practice' && checkedQuestions[qId]) return;
-    const nextAnswers = { ...answers, [qId]: optKey };
-    const nextChecked =
-      examMode === 'practice' && instantCheckPractice
-        ? { ...checkedQuestions, [qId]: true }
-        : checkedQuestions;
-
-    setAnswers(nextAnswers);
-    if (examMode === 'practice' && instantCheckPractice) {
-      setCheckedQuestions(nextChecked);
-    }
-    persistExamImmediate(nextAnswers, doubtful, nextChecked, currentQIndex);
-  };
-
-  const handleCheckAnswerNow = (qId) => {
-    if (!answers[qId]) {
-      showToast('Pilih salah satu jawaban A–E terlebih dahulu.', 'error');
-      return;
-    }
-    const nextChecked = { ...checkedQuestions, [qId]: true };
-    setCheckedQuestions(nextChecked);
-    persistExamImmediate(answers, doubtful, nextChecked, currentQIndex);
-  };
-
-  const handleResetQuestionPractice = (qId) => {
-    const nextAnswers = { ...answers };
-    delete nextAnswers[qId];
-    const nextChecked = { ...checkedQuestions };
-    delete nextChecked[qId];
-    setAnswers(nextAnswers);
-    setCheckedQuestions(nextChecked);
-    persistExamImmediate(nextAnswers, doubtful, nextChecked, currentQIndex);
-  };
-
-  const toggleDoubtful = (qId) => {
-    const nextDoubtful = { ...doubtful, [qId]: !doubtful[qId] };
-    setDoubtful(nextDoubtful);
-    persistExamImmediate(answers, nextDoubtful, checkedQuestions, currentQIndex);
-  };
-
-  const handleSubmitExam = (autoByTimeout = false) => {
-    if (!activeExamPkg) return;
-    setConfirmFinishModal(false);
-    setMobileDrawerOpen(false);
-
-    const qs = activeExamPkg.questions || [];
-    let twkScore = 0, tiuScore = 0, tkpScore = 0;
-    let twkMax = 0, tiuMax = 0, tkpMax = 0;
-    let figuralCorrect = 0, figuralTotal = 0;
-    let correctCount = 0, wrongCount = 0, emptyCount = 0;
-    const wrongDetails = [];
-
-    qs.forEach((q, idx) => {
-      const ev = evaluateQuestionResult(q, answers[q.id]);
-      const isFig = isQuestionFigural(q);
-      if (isFig) {
-        figuralTotal++;
-        if (ev.isPerfect) figuralCorrect++;
-      }
-
-      if (ev.isUnanswered) {
-        emptyCount++;
-        if (wrongDetails.length < 25) {
-          wrongDetails.push(`No.${idx + 1} [${q.category}${isFig ? ' Gambar' : ''} - ${q.subtopic}]: Kosong (Kunci ${ev.bestOption?.key})`);
-        }
-      } else if (ev.isPerfect) {
-        correctCount++;
-      } else {
-        wrongCount++;
-        if (wrongDetails.length < 25) {
-          wrongDetails.push(`No.${idx + 1} [${q.category}${isFig ? ' Gambar' : ''} - ${q.subtopic}]: Dijawab ${answers[q.id]} (Kunci ${ev.bestOption?.key})`);
-        }
-      }
-
-      if (q.category === 'TWK') { twkScore += ev.earnedScore; twkMax += 5; }
-      else if (q.category === 'TIU') { tiuScore += ev.earnedScore; tiuMax += 5; }
-      else if (q.category === 'TKP') { tkpScore += ev.earnedScore; tkpMax += 5; }
-    });
-
-    const totalScore = twkScore + tiuScore + tkpScore;
-    const totalMax = twkMax + tiuMax + tkpMax;
-    const evalScheme = evaluatePassingGradeByScheme(
-      activeExamPkg,
-      { twk: twkScore, tiu: tiuScore, tkp: tkpScore, total: totalScore },
-      activeExamScheme
-    );
-
-    const effDurationSec = getEffectiveDurationMinutes(activeExamPkg, activeExamScheme) * 60;
-    const durationUsedSec = Math.max(10, effDurationSec - remainingSec);
-
-    const resultObj = {
-      packageId: activeExamPkg.id,
-      packageTitle: activeExamPkg.title,
-      schemeId: activeExamScheme,
-      schemeName: evalScheme.scheme.name,
-      isOfficial110: evalScheme.isOfficial110,
-      modeUsed: examMode,
-      answersSnapshot: { ...answers },
-      twk: twkScore,
-      tiu: tiuScore,
-      tkp: tkpScore,
-      twkMax,
-      tiuMax,
-      tkpMax,
-      total: totalScore,
-      totalMax,
-      figuralCorrect,
-      figuralTotal,
-      pg: evalScheme.pg,
-      passTWK: evalScheme.passTWK,
-      passTIU: evalScheme.passTIU,
-      passTKP: evalScheme.passTKP,
-      passTotal: evalScheme.passTotal,
-      passed: evalScheme.passedAll,
-      correctCount,
-      wrongCount,
-      emptyCount,
-      wrongDetails,
-      durationUsedSec,
-      timestamp: Date.now()
-    };
-
-    try {
-      localStorage.removeItem(STORAGE_KEYS.ACTIVE_EXAM);
-      localStorage.setItem(STORAGE_KEYS.LAST_RESULT, JSON.stringify(resultObj));
-      if (authUser?.email) {
-        localStorage.setItem(`garuda_asn_acct_res_${authUser.email}`, JSON.stringify(resultObj));
-      }
-    } catch (e) {}
-
-    setLastResult(resultObj);
-    setSelectedLbPkgId(activeExamPkg.id);
-    setReviewStatusFilter('ALL');
-    setReviewCatFilter('ALL');
-    setSelectedReviewQId(qs[0]?.id || null);
-    setActiveView('result');
-
-    setLeaderboard(prev => [
-      ...prev,
-      {
-        id: 'lb-' + Date.now(),
-        userId: profile.uid,
-        userName: authUser?.name || profile.displayName,
-        userEmail: authUser?.email || '',
-        packageId: activeExamPkg.id,
-        schemeId: activeExamScheme,
-        twk: twkScore,
-        tiu: tiuScore,
-        tkp: tkpScore,
-        total: totalScore,
-        passed: evalScheme.passedAll,
-        durationUsedSec,
-        timestamp: Date.now()
-      }
-    ]);
-
-    showToast(
-      autoByTimeout ? 'Waktu habis! Jawaban kamu otomatis dikumpulkan.' : 'Ujian selesai! Berikut grafik analisis skor kamu.',
-      autoByTimeout ? 'error' : 'success'
-    );
-  };
-
-  const reviewSourcePackage = useMemo(() => {
-    if (!lastResult) return null;
-    return packages.find(p => p.id === lastResult.packageId) || packages[0];
-  }, [lastResult, packages]);
-
-  const filteredCatalogPackages = useMemo(() => {
-    return packages.filter((pkg) => {
-      if (catalogTabFilter === 'FREE') return pkg.isFree;
-      if (catalogTabFilter === 'VIP') return !pkg.isFree;
-      return true;
-    });
-  }, [packages, catalogTabFilter]);
-
-  // ==========================================
-  // 11. CHECKOUT QRIS & TUTOR AI
-  // ==========================================
-  useEffect(() => {
-    if (!checkoutPkg) return;
-    setQrisCountdown(900);
-    const t = setInterval(() => setQrisCountdown(p => (p > 0 ? p - 1 : 0)), 1000);
-    return () => clearInterval(t);
-  }, [checkoutPkg]);
-
   const handleApplyCoupon = () => {
     const code = couponInput.trim().toUpperCase();
     if (!code) return;
@@ -2559,27 +2520,111 @@ export default function App() {
     return Math.max(0, checkoutPkg.price - Math.round((checkoutPkg.price * appliedDiscount.percent) / 100));
   }, [checkoutPkg, appliedDiscount]);
 
-  const handleSimulatePaymentSuccess = () => {
+  const handleConfirmViaWhatsApp = () => {
     if (!checkoutPkg) return;
-    setProfile(prev => ({
+    const waNum = normalizeWhatsappNumber(paymentSettings.whatsappNumber);
+    const buyerEmail = authUser?.email || profile.uid;
+    const buyerName = authUser?.name || profile.displayName;
+    const couponInfo = appliedDiscount ? `${appliedDiscount.code} (-${appliedDiscount.percent}%)` : 'Tanpa Kupon';
+
+    const message = [
+      'Halo Admin *GarudaASN*, saya sudah melakukan pembayaran untuk aktivasi *Paket VIP Tryout CPNS*:',
+      '',
+      `• *Nama:* ${buyerName}`,
+      `• *Email Gmail:* ${buyerEmail}`,
+      `• *Paket VIP:* ${checkoutPkg.title}`,
+      `• *ID Paket:* ${checkoutPkg.id}`,
+      `• *Kupon:* ${couponInfo}`,
+      `• *Total Transfer:* ${formatRupiah(finalCheckoutPrice)}`,
+      '',
+      'Berikut saya lampirkan bukti pembayarannya. Mohon kirimkan *Kode Aktivasi VIP* untuk akun saya. Terima kasih!'
+    ].join('\n');
+
+    const waUrl = `https://wa.me/${waNum}?text=${encodeURIComponent(message)}`;
+    window.open(waUrl, '_blank', 'noopener,noreferrer');
+    showToast('Membuka WhatsApp Admin... Lampirkan bukti transfer lalu masukkan Kode Aktivasi di bawah.');
+  };
+
+  const handleRedeemVipActivationCode = (e) => {
+    if (e) e.preventDefault();
+    if (!checkoutPkg) return;
+
+    const cleanInput = activationCodeInput.trim().toUpperCase();
+    if (!cleanInput) {
+      setActivationError('Masukkan Kode Aktivasi VIP dari Admin terlebih dahulu.');
+      return;
+    }
+
+    const userIdentity = authUser?.email || profile.uid;
+    const expectedSinglePkgCode = generateVipActivationCode(userIdentity, checkoutPkg.id, paymentSettings.vipSecret);
+    const expectedAllVipCode = generateVipActivationCode(userIdentity, 'ALL_VIP', paymentSettings.vipSecret);
+    const matchedCustomVoucher = (vipVouchers || []).find(
+      (v) =>
+        v.code?.toUpperCase() === cleanInput &&
+        (v.packageId === checkoutPkg.id || v.packageId === 'ALL_VIP')
+    );
+
+    const isAllVip =
+      cleanInput === expectedAllVipCode || matchedCustomVoucher?.packageId === 'ALL_VIP';
+    const isValid =
+      cleanInput === expectedSinglePkgCode || isAllVip || Boolean(matchedCustomVoucher);
+
+    if (!isValid) {
+      setActivationError(
+        `Kode Aktivasi tidak valid untuk akun ${userIdentity}. Pastikan Anda login dengan Gmail yang sama saat konfirmasi WhatsApp.`
+      );
+      return;
+    }
+
+    const unlockedIdsToAdd = isAllVip
+      ? packages.map((p) => p.id)
+      : [checkoutPkg.id];
+
+    setProfile((prev) => ({
       ...prev,
-      unlockedPackages: Array.from(new Set([...(prev.unlockedPackages || []), checkoutPkg.id]))
+      unlockedPackages: Array.from(new Set([...(prev.unlockedPackages || []), ...unlockedIdsToAdd]))
     }));
-    setTransactions(prev => [
-      {
-        id: 'TRX-' + Date.now(),
-        buyerName: authUser ? `${authUser.name} (${authUser.email})` : profile.displayName,
-        packageId: checkoutPkg.id,
-        packageTitle: checkoutPkg.title,
-        amountPaid: finalCheckoutPrice,
-        couponUsed: appliedDiscount ? appliedDiscount.code : '-',
-        status: 'LUNAS',
-        timestamp: Date.now()
-      },
-      ...prev
-    ]);
-    showToast(`Paket "${checkoutPkg.title}" berhasil dibuka di akun ${authUser?.email || 'Anda'}!`);
+
+    const trxRecord = {
+      id: 'TRX-' + Date.now(),
+      buyerName: authUser ? `${authUser.name} (${authUser.email})` : profile.displayName,
+      packageId: isAllVip ? 'ALL_VIP' : checkoutPkg.id,
+      packageTitle: isAllVip ? 'Semua Paket VIP (All-Access)' : checkoutPkg.title,
+      amountPaid: finalCheckoutPrice,
+      couponUsed: appliedDiscount ? appliedDiscount.code : '-',
+      activationCode: cleanInput,
+      status: 'AKTIF (KODE VIP)',
+      timestamp: Date.now()
+    };
+    setTransactions((prev) => [trxRecord, ...prev]);
+
+    // Sinkronkan ke Database Hostinger jika terhubung
+    if (hostingerApiUrl && authUser?.email) {
+      const sep = hostingerApiUrl.includes('?') ? '&' : '?';
+      unlockedIdsToAdd.forEach((pid) => {
+        fetch(`${hostingerApiUrl}${sep}action=buy_package`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            email: authUser.email,
+            buyerName: authUser.name,
+            packageId: pid,
+            packageTitle: checkoutPkg.title,
+            amountPaid: finalCheckoutPrice,
+            couponUsed: appliedDiscount ? appliedDiscount.code : cleanInput
+          })
+        }).catch(() => {});
+      });
+    }
+
+    showToast(
+      isAllVip
+        ? `Selamat! Seluruh Paket VIP berhasil diaktifkan di akun ${userIdentity}!`
+        : `Kode valid! Paket "${checkoutPkg.title}" kini terbuka di akun ${userIdentity}.`
+    );
     setCheckoutPkg(null);
+    setActivationCodeInput('');
+    setActivationError('');
     setCouponInput('');
     setAppliedDiscount(null);
   };
@@ -3552,11 +3597,28 @@ Tuliskan: 1) Bagian yang perlu diperbaiki, 2) Prioritas latihan 3 hari ke depan,
                                   setCheckoutPkg(pkg);
                                   setCouponInput('');
                                   setAppliedDiscount(null);
+                                  setActivationCodeInput('');
+                                  setActivationError('');
                                 });
                               }}
                               className="w-full py-3 px-4 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition cursor-pointer"
                             >
-                              <QrCode className="w-4 h-4" /> Ambil Paket VIP (QRIS)
+                              <QrCode className="w-4 h-4" /> Beli Paket VIP (QRIS / Transfer)
+                            </button>
+                            <button
+                              onClick={() => {
+                                requireAuthOrRun(() => {
+                                  setCheckoutPkg(pkg);
+                                  setCouponInput('');
+                                  setAppliedDiscount(null);
+                                  setActivationCodeInput('');
+                                  setActivationError('');
+                                  setTimeout(() => activationInputRef.current?.focus(), 150);
+                                });
+                              }}
+                              className="w-full py-2 px-3 rounded-xl bg-slate-50 hover:bg-slate-100 border border-slate-200 text-slate-700 font-semibold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
+                            >
+                              <Key className="w-3.5 h-3.5 text-amber-600" /> Punya Kode Aktivasi VIP?
                             </button>
                           </div>
                         )}
@@ -4453,6 +4515,10 @@ Tuliskan: 1) Bagian yang perlu diperbaiki, 2) Prioritas latihan 3 hari ke depan,
             coupons={coupons}
             setCoupons={setCoupons}
             transactions={transactions}
+            paymentSettings={paymentSettings}
+            setPaymentSettings={setPaymentSettings}
+            vipVouchers={vipVouchers}
+            setVipVouchers={setVipVouchers}
             adminPin={adminPin}
             setAdminPin={(nextPin) => {
               setAdminPin(nextPin);
@@ -4551,55 +4617,49 @@ Tuliskan: 1) Bagian yang perlu diperbaiki, 2) Prioritas latihan 3 hari ke depan,
               </div>
             )}
 
-            {/* Daftar Akun Gmail Tersimpan (1-Click Account Chooser seperti Google) */}
-            {savedGmailAccounts.length > 0 && !showAccountSwitcherForm ? (
+            {/* Daftar Akun Gmail Tersimpan (1-Klik Account Chooser) */}
+            {savedGmailAccounts.length > 0 && !showAccountSwitcherForm && (
               <div className="space-y-2.5">
-                <div className="text-xs font-bold text-slate-500">Pilih akun Gmail untuk melanjutkan:</div>
-                <div className="divide-y divide-slate-100 border border-slate-200 rounded-2xl overflow-hidden">
+                <div className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                  Pilih akun Gmail tersimpan
+                </div>
+                <div className="space-y-1.5 max-h-48 overflow-y-auto">
                   {savedGmailAccounts.map((acc) => (
                     <button
                       key={acc.email}
                       type="button"
-                      onClick={() => finalizeGmailSignIn(acc)}
-                      className="w-full px-4 py-3 bg-white hover:bg-blue-50/60 flex items-center justify-between gap-3 transition text-left cursor-pointer"
+                      onClick={() => finalizeGmailSignIn({ email: acc.email, name: acc.name, picture: acc.picture })}
+                      className="w-full p-2.5 rounded-2xl border border-slate-200 hover:border-blue-500 hover:bg-blue-50/40 flex items-center gap-3 text-left transition cursor-pointer"
                     >
-                      <div className="flex items-center gap-3 min-w-0">
-                        {acc.picture ? (
-                          <img src={acc.picture} alt={acc.name} className="w-9 h-9 rounded-full object-cover" />
-                        ) : (
-                          <div className={`w-9 h-9 rounded-full ${acc.colorClass || 'bg-blue-600'} text-white font-bold text-sm flex items-center justify-center shrink-0`}>
-                            {acc.name?.charAt(0)?.toUpperCase() || 'G'}
-                          </div>
-                        )}
-                        <div className="min-w-0">
-                          <div className="text-xs sm:text-sm font-bold text-slate-900 truncate">{acc.name}</div>
-                          <div className="text-xs text-slate-500 truncate">{acc.email}</div>
-                        </div>
+                      <div className={`w-9 h-9 rounded-full ${acc.colorClass || 'bg-blue-600'} text-white font-bold text-sm flex items-center justify-center shrink-0`}>
+                        {acc.name?.charAt(0)?.toUpperCase() || 'G'}
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="text-xs font-bold text-slate-900 truncate">{acc.name}</div>
+                        <div className="text-[11px] text-slate-500 truncate">{acc.email}</div>
                       </div>
                       <ArrowRight className="w-4 h-4 text-slate-400 shrink-0" />
                     </button>
                   ))}
-
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowAccountSwitcherForm(true);
-                      setLoginErrorMsg('');
-                    }}
-                    className="w-full px-4 py-3 bg-slate-50 hover:bg-slate-100 flex items-center gap-3 text-xs font-bold text-slate-700 transition"
-                  >
-                    <div className="w-9 h-9 rounded-full bg-white border border-slate-200 flex items-center justify-center text-slate-600">
-                      <Plus className="w-4 h-4" />
-                    </div>
-                    <span>Gunakan akun Gmail yang lain</span>
-                  </button>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowAccountSwitcherForm(true);
+                    setLoginErrorMsg('');
+                  }}
+                  className="w-full py-2.5 px-3 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-bold text-slate-700 flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <Mail className="w-3.5 h-3.5 text-blue-600" /> Gunakan akun Gmail lain
+                </button>
               </div>
-            ) : (
-              /* Form Input Akun Gmail (@gmail.com) */
-              <form onSubmit={handleManualGmailSubmit} className="space-y-3.5">
+            )}
+
+            {/* Form Input Email @gmail.com */}
+            {(showAccountSwitcherForm || savedGmailAccounts.length === 0) && (
+              <form onSubmit={handleManualGmailSubmit} className="space-y-3">
                 <div>
-                  <label className="text-xs font-bold text-slate-700 block mb-1.5">
+                  <label className="text-xs font-bold text-slate-700 block mb-1">
                     Alamat Email Gmail <span className="text-rose-500">*</span>
                   </label>
                   <div className="relative">
@@ -4613,29 +4673,26 @@ Tuliskan: 1) Bagian yang perlu diperbaiki, 2) Prioritas latihan 3 hari ke depan,
                       }}
                       placeholder="namaanda@gmail.com"
                       autoFocus
-                      className="w-full border border-slate-300 focus:border-blue-600 focus:outline-none rounded-xl pl-10 pr-3.5 py-2.5 text-xs sm:text-sm font-medium"
+                      className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-blue-600 focus:outline-none text-xs sm:text-sm font-semibold"
                     />
                   </div>
                 </div>
 
                 <div>
-                  <label className="text-xs font-bold text-slate-700 block mb-1.5">
-                    Nama Lengkap Peserta (Untuk Ranking Nasional)
+                  <label className="text-xs font-bold text-slate-700 block mb-1">
+                    Nama Lengkap (Opsional — untuk Ranking Nasional)
                   </label>
-                  <div className="relative">
-                    <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                    <input
-                      type="text"
-                      value={gmailNameInput}
-                      onChange={(e) => setGmailNameInput(e.target.value)}
-                      placeholder="Contoh: Rizky Pratama, S.Kom"
-                      className="w-full border border-slate-300 focus:border-blue-600 focus:outline-none rounded-xl pl-10 pr-3.5 py-2.5 text-xs sm:text-sm font-medium"
-                    />
-                  </div>
+                  <input
+                    type="text"
+                    value={gmailNameInput}
+                    onChange={(e) => setGmailNameInput(e.target.value)}
+                    placeholder="Contoh: Nadia Kusuma, S.Pd."
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:border-blue-600 focus:outline-none text-xs sm:text-sm"
+                  />
                 </div>
 
                 {loginErrorMsg && (
-                  <div className="px-3.5 py-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold flex items-center gap-2">
+                  <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold flex items-center gap-2">
                     <AlertTriangle className="w-4 h-4 shrink-0" />
                     <span>{loginErrorMsg}</span>
                   </div>
@@ -4643,115 +4700,234 @@ Tuliskan: 1) Bagian yang perlu diperbaiki, 2) Prioritas latihan 3 hari ke depan,
 
                 <button
                   type="submit"
-                  className="w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-sm transition cursor-pointer"
+                  className="w-full py-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold text-xs sm:text-sm shadow-sm transition cursor-pointer"
                 >
-                  <div className="w-5 h-5 rounded-md bg-white flex items-center justify-center">
-                    <GoogleColorIcon className="w-3.5 h-3.5" />
-                  </div>
-                  <span>Lanjutkan dengan Gmail</span>
+                  Lanjutkan dengan Gmail
                 </button>
 
                 {savedGmailAccounts.length > 0 && (
                   <button
                     type="button"
                     onClick={() => setShowAccountSwitcherForm(false)}
-                    className="w-full py-2 text-xs font-semibold text-slate-500 hover:text-slate-800"
+                    className="w-full py-1.5 text-xs font-semibold text-slate-500 hover:text-slate-800"
                   >
-                    ← Kembali ke daftar akun Gmail tersimpan
+                    ← Kembali ke daftar akun tersimpan
                   </button>
                 )}
               </form>
             )}
 
-            <div className="bg-blue-50/70 border border-blue-100 rounded-2xl p-3 text-[11px] text-slate-600 leading-relaxed flex items-start gap-2">
-              <ShieldCheck className="w-4 h-4 text-blue-600 shrink-0 mt-0.5" />
-              <span>
-                Riwayat nilai, grafik analisis kelemahan, dan paket VIP otomatis terikat pada alamat <strong>@gmail.com</strong> Anda.
-              </span>
-            </div>
+            <p className="text-[11px] text-slate-400 text-center leading-relaxed pt-1 border-t border-slate-100">
+              Progres latihan, skor tryout, dan akses paket VIP tersimpan otomatis pada akun Gmail Anda.
+            </p>
           </div>
         </div>
       )}
 
-      {/* MODAL KONFIRMASI SELESAI UJIAN */}
-      {confirmFinishModal && activeExamPkg && (() => {
-        const qs = activeExamPkg.questions || [];
-        const ansCnt = qs.filter(q => Boolean(answers[q.id])).length;
-        const emptyCnt = qs.length - ansCnt;
-        return (
-          <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
-            <div className="bg-white rounded-2xl max-w-sm w-full p-6 shadow-xl space-y-4">
-              <h3 className="font-extrabold text-slate-900 text-base">Kumpulkan Jawaban?</h3>
-              <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
-                Kamu sudah menjawab <strong>{ansCnt}</strong> dari <strong>{qs.length}</strong> soal
-                {emptyCnt > 0 ? ` (masih ada ${emptyCnt} soal kosong).` : '.'}
-              </p>
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  onClick={() => setConfirmFinishModal(false)}
-                  className="px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold text-xs"
-                >
-                  Cek Lagi
-                </button>
-                <button
-                  onClick={() => handleSubmitExam(false)}
-                  className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs"
-                >
-                  Ya, Lihat Nilai
-                </button>
-              </div>
-            </div>
-          </div>
-        );
-      })()}
-
-      {/* MODAL PEMBAYARAN QRIS SEDERHANA */}
+      {/* MODAL PEMBAYARAN QRIS PRIBADI + KONFIRMASI WHATSAPP & KODE AKTIVASI VIP */}
       {checkoutPkg && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-sm w-full p-6 shadow-xl space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="font-bold text-slate-900 text-base">Pembayaran QRIS</h3>
-              <button onClick={() => setCheckoutPkg(null)} className="p-1 rounded-lg bg-slate-100">
+        <div
+          onClick={() => setCheckoutPkg(null)}
+          className="fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-3xl max-w-md w-full max-h-[92vh] overflow-y-auto p-5 sm:p-6 shadow-2xl border border-slate-200 space-y-4"
+          >
+            {/* Header Modal */}
+            <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3">
+              <div>
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-extrabold uppercase">
+                  <Sparkles className="w-3 h-3" /> Aktivasi Paket VIP
+                </span>
+                <h3 className="font-extrabold text-slate-900 text-base mt-1 leading-snug">
+                  {checkoutPkg.title}
+                </h3>
+                <div className="text-xs text-slate-500 mt-0.5">
+                  Akun Tujuan:{' '}
+                  <strong className="text-blue-700">{authUser ? authUser.email : profile.displayName}</strong>
+                </div>
+              </div>
+              <button
+                onClick={() => setCheckoutPkg(null)}
+                className="p-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 shrink-0"
+              >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <div className="text-xs text-slate-600 space-y-0.5">
-              <div>Paket: <strong className="text-slate-900">{checkoutPkg.title}</strong></div>
-              {authUser && <div>Akun Gmail: <strong className="text-blue-700">{authUser.email}</strong></div>}
+            {/* Input Kupon Diskon */}
+            <div className="space-y-1.5">
+              <div className="flex gap-2">
+                <input
+                  type="text"
+                  value={couponInput}
+                  onChange={(e) => setCouponInput(e.target.value)}
+                  placeholder="Kode kupon / referral (cth: LULUSCPNS)"
+                  className="flex-1 border border-slate-200 focus:border-blue-500 focus:outline-none rounded-xl px-3 py-2 text-xs uppercase font-semibold"
+                />
+                <button
+                  type="button"
+                  onClick={handleApplyCoupon}
+                  className="px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold cursor-pointer"
+                >
+                  Pakai
+                </button>
+              </div>
+              {appliedDiscount && (
+                <p className="text-xs text-emerald-600 font-bold">
+                  ✓ {appliedDiscount.description} berhasil diterapkan!
+                </p>
+              )}
             </div>
 
-            <div className="flex gap-2">
-              <input
-                type="text"
-                value={couponInput}
-                onChange={(e) => setCouponInput(e.target.value)}
-                placeholder="Punya kupon? (cth: LULUSCPNS)"
-                className="flex-1 border border-slate-200 rounded-xl px-3 py-2 text-xs uppercase font-semibold"
-              />
+            {/* Box QRIS Pribadi & Nomor Rekening Transfer */}
+            <div className="rounded-2xl border border-slate-200 bg-slate-50 p-4 space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                    Scan QRIS Resmi
+                  </div>
+                  <div className="text-xs font-extrabold text-slate-900">
+                    {paymentSettings.qrisMerchantName || 'GARUDA ASN EDUKASI'}
+                  </div>
+                </div>
+                <span className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-[10px] font-extrabold text-slate-700">
+                   Bebas Biaya Admin 0%
+                </span>
+              </div>
+
+              {/* Tampilan Gambar QRIS Asli (Jika Diunggah Admin) atau Kartu QRIS Standar */}
+              <div className="bg-white border border-slate-200 rounded-2xl p-3 flex flex-col items-center justify-center">
+                {paymentSettings.qrisImageUrl ? (
+                  <div className="space-y-1.5 text-center">
+                    <img
+                      src={paymentSettings.qrisImageUrl}
+                      alt="QRIS Pembayaran VIP"
+                      onClick={() =>
+                        setZoomModal({
+                          imageUrl: paymentSettings.qrisImageUrl,
+                          label: `QRIS ${paymentSettings.qrisMerchantName || 'Pembayaran VIP'}`
+                        })
+                      }
+                      className="max-h-52 w-auto mx-auto rounded-xl object-contain cursor-zoom-in"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setZoomModal({
+                          imageUrl: paymentSettings.qrisImageUrl,
+                          label: `QRIS ${paymentSettings.qrisMerchantName || 'Pembayaran VIP'}`
+                        })
+                      }
+                      className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 hover:underline"
+                    >
+                      <ZoomIn className="w-3 h-3" /> Klik untuk perbesar QRIS
+                    </button>
+                  </div>
+                ) : (
+                  <div className="py-3 flex flex-col items-center text-center space-y-1.5">
+                    <QrCode className="w-28 h-28 text-slate-800" />
+                    <span className="text-[11px] text-slate-500">
+                      Mendukung seluruh M-Banking, GoPay, OVO, DANA & ShopeePay
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {/* Alternatif Transfer Bank / E-Wallet */}
+              {paymentSettings.bankNumber && (
+                <div className="bg-white rounded-xl border border-slate-200 px-3 py-2.5 flex items-center justify-between gap-2 text-xs">
+                  <div className="min-w-0">
+                    <div className="text-[10px] text-slate-400 font-bold uppercase">
+                      Atau Transfer {paymentSettings.bankName}
+                    </div>
+                    <div className="font-mono font-extrabold text-slate-900 text-sm">
+                      {paymentSettings.bankNumber}
+                    </div>
+                    <div className="text-[11px] text-slate-500 truncate">
+                      a.n. {paymentSettings.bankHolder}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => copyText(paymentSettings.bankNumber, 'Nomor Rekening')}
+                    className="px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-[11px] flex items-center gap-1 shrink-0 cursor-pointer"
+                  >
+                    <Copy className="w-3 h-3" /> Salin
+                  </button>
+                </div>
+              )}
+
+              {/* Total Nominal Transfer */}
+              <div className="bg-blue-50 border border-blue-200 rounded-xl px-3.5 py-2.5 flex items-center justify-between">
+                <div>
+                  <div className="text-[10px] font-bold text-blue-700 uppercase">Total Nominal Transfer</div>
+                  <div className="text-xl font-black text-slate-900">{formatRupiah(finalCheckoutPrice)}</div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => copyText(String(finalCheckoutPrice), 'Nominal Transfer')}
+                  className="px-2.5 py-1.5 rounded-lg bg-white border border-blue-200 hover:bg-blue-100 text-blue-700 font-bold text-[11px] flex items-center gap-1 cursor-pointer"
+                >
+                  <Copy className="w-3 h-3" /> Salin Angka
+                </button>
+              </div>
+            </div>
+
+            {/* LANGKAH 1: TOMBOL KONFIRMASI WHATSAPP */}
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-extrabold text-slate-700">
+                Langkah 1 — Kirim Bukti Transfer ke Admin:
+              </div>
               <button
-                onClick={handleApplyCoupon}
-                className="px-3.5 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold"
+                type="button"
+                onClick={handleConfirmViaWhatsApp}
+                className="w-full py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-sm transition cursor-pointer"
               >
-                Pakai
+                <MessageCircle className="w-4 h-4" />
+                <span>Konfirmasi & Kirim Bukti via WhatsApp</span>
+                <ExternalLink className="w-3.5 h-3.5 opacity-80" />
               </button>
             </div>
-            {appliedDiscount && (
-              <p className="text-xs text-emerald-600 font-semibold">✓ {appliedDiscount.description}</p>
-            )}
 
-            <div className="border border-slate-200 rounded-2xl p-5 flex flex-col items-center space-y-2 bg-slate-50">
-              <QrCode className="w-28 h-28 text-slate-900" />
-              <div className="text-2xl font-black text-slate-900">{formatRupiah(finalCheckoutPrice)}</div>
-              <div className="text-[11px] text-slate-400">Berlaku {formatTimeHMS(qrisCountdown)}</div>
-            </div>
-
-            <button
-              onClick={handleSimulatePaymentSuccess}
-              className="w-full py-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs sm:text-sm"
+            {/* LANGKAH 2: MASUKKAN KODE AKTIVASI VIP DARI ADMIN */}
+            <form
+              onSubmit={handleRedeemVipActivationCode}
+              className="pt-3 border-t border-slate-200 space-y-2"
             >
-              Simulasikan Pembayaran Berhasil
-            </button>
+              <label className="text-[11px] font-extrabold text-slate-700 flex items-center gap-1.5">
+                <Key className="w-3.5 h-3.5 text-amber-600" />
+                <span>Langkah 2 — Masukkan Kode Aktivasi VIP dari Admin:</span>
+              </label>
+
+              <div className="flex gap-2">
+                <input
+                  ref={activationInputRef}
+                  type="text"
+                  value={activationCodeInput}
+                  onChange={(e) => {
+                    setActivationCodeInput(e.target.value);
+                    if (activationError) setActivationError('');
+                  }}
+                  placeholder="VIP-XXXX-XXXX"
+                  className="flex-1 border-2 border-amber-300 focus:border-amber-500 focus:outline-none rounded-xl px-3.5 py-2.5 text-xs sm:text-sm font-mono font-extrabold uppercase tracking-wider bg-amber-50/40"
+                />
+                <button
+                  type="submit"
+                  className="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-extrabold text-xs sm:text-sm shrink-0 transition cursor-pointer"
+                >
+                  Aktifkan VIP
+                </button>
+              </div>
+
+              {activationError && (
+                <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-semibold flex items-start gap-1.5">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                  <span>{activationError}</span>
+                </div>
+              )}
+            </form>
           </div>
         </div>
       )}
@@ -4795,6 +4971,16 @@ Tuliskan: 1) Bagian yang perlu diperbaiki, 2) Prioritas latihan 3 hari ke depan,
     </div>
   );
 }
+
+function AppWithErrorBoundary() {
+  return (
+    <AppErrorBoundary>
+      <App />
+    </AppErrorBoundary>
+  );
+}
+
+export { AppWithErrorBoundary };
 
 // ==========================================
 // 14. TEMPLATE JSON & PANEL ADMIN CMS (DENGAN FITUR EDIT SOAL & GOOGLE OAUTH)
@@ -5063,6 +5249,10 @@ function AdminCMSPanel({
   coupons,
   setCoupons,
   transactions,
+  paymentSettings,
+  setPaymentSettings,
+  vipVouchers,
+  setVipVouchers,
   adminPin,
   setAdminPin,
   googleClientId,
@@ -5078,7 +5268,7 @@ function AdminCMSPanel({
 }) {
   const [selectedPkgId, setSelectedPkgId] = useState(packages[0]?.id || '');
   // Default langsung ke tab 'editor' (Tempat Memasukkan Soal) agar mudah ditemukan!
-  const [adminTab, setAdminTab] = useState('editor'); // 'editor' | 'quickpaste' | 'list' | 'bulk' | 'settings'
+  const [adminTab, setAdminTab] = useState('editor'); // 'editor' | 'quickpaste' | 'list' | 'bulk' | 'payment' | 'settings'
   const [editingQId, setEditingQId] = useState(null);
   const [showLivePreview, setShowLivePreview] = useState(true);
   const [confirmClearAll, setConfirmClearAll] = useState(false);
@@ -5123,6 +5313,15 @@ function AdminCMSPanel({
   const [tempClientId, setTempClientId] = useState(googleClientId || '');
   const [tempApiUrl, setTempApiUrl] = useState(hostingerApiUrl || '');
   const [isSyncingServer, setIsSyncingServer] = useState(false);
+
+  // State Generator Kode Aktivasi VIP & Voucher Kustom di Admin CMS
+  const [buyerGmailForCode, setBuyerGmailForCode] = useState('');
+  const [buyerPkgForCode, setBuyerPkgForCode] = useState(() => {
+    const firstVip = packages.find((p) => !p.isFree);
+    return firstVip ? firstVip.id : 'ALL_VIP';
+  });
+  const [customVoucherCode, setCustomVoucherCode] = useState('');
+  const [customVoucherPkg, setCustomVoucherPkg] = useState('ALL_VIP');
 
   if (!activePkg) return null;
   const qList = activePkg.questions || [];
@@ -5484,7 +5683,9 @@ function AdminCMSPanel({
         body: JSON.stringify({
           adminPin,
           packages,
-          coupons
+          coupons,
+          paymentSettings,
+          vipVouchers
         })
       });
       const data = await res.json();
@@ -5629,15 +5830,15 @@ function AdminCMSPanel({
           })}
         </div>
       </div>
-
-      {/* NAVIGASI 5 MENU UTAMA INPUT & BANK SOAL */}
+      {/* NAVIGASI 6 MENU UTAMA INPUT, PEMBAYARAN QRIS & BANK SOAL */}
       <div className="flex flex-wrap gap-2">
         {[
           { id: 'editor', icon: Plus, label: editingQId ? '✏️ Sedang Edit Soal' : '1. Input Soal Manual / Gambar' },
           { id: 'quickpaste', icon: FileText, label: '2. Tempel Cepat dari Word / Docs' },
           { id: 'bulk', icon: Upload, label: '3. Upload File Excel CSV / JSON' },
           { id: 'list', icon: BookOpen, label: `4. Daftar Bank Soal (${qList.length})` },
-          { id: 'settings', icon: Database, label: '5. Pengaturan Paket, Database & PIN' }
+          { id: 'payment', icon: QrCode, label: '5. QRIS, WhatsApp & Kode VIP' },
+          { id: 'settings', icon: Database, label: '6. Pengaturan Paket, Database & PIN' }
         ].map(t => {
           const IconComp = t.icon;
           return (
@@ -6127,312 +6328,390 @@ function AdminCMSPanel({
       )}
 
       {/* ============================================================
-          TAB 2: TEMPEL CEPAT DARI MICROSOFT WORD / GOOGLE DOCS (TANPA JSON!)
+          TAB 5: QRIS PRIBADI, KONFIRMASI WHATSAPP & GENERATOR KODE AKTIVASI VIP
          ============================================================ */}
-      {adminTab === 'quickpaste' && (
-        <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="font-extrabold text-base text-slate-900">
-                Tempel Banyak Soal Langsung dari Word / Google Docs / Chat
-              </h2>
-              <p className="text-xs text-slate-500">
-                Tidak perlu format JSON! Cukup copy-paste naskah soal beserta pilihan A–E dan baris <strong>Kunci: B</strong> (atau <strong>Skor: A=5, B=4...</strong> untuk TKP). Pisahkan antarsoal dengan 1 baris kosong.
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              <select
-                value={quickPasteDefaultCat}
-                onChange={(e) => setQuickPasteDefaultCat(e.target.value)}
-                className="border border-slate-300 rounded-xl px-3 py-1.5 text-xs font-bold bg-slate-50"
-              >
-                <option value="TWK">Default: TWK</option>
-                <option value="TIU">Default: TIU</option>
-                <option value="TKP">Default: TKP</option>
-              </select>
-              <button
-                type="button"
-                onClick={() => setQuickPasteText(QUICK_PASTE_SAMPLE_TEXT)}
-                className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold"
-              >
-                Muat Contoh Format Teks
-              </button>
-            </div>
-          </div>
+      {adminTab === 'payment' && (() => {
+        const cleanBuyerEmail = buyerGmailForCode.trim().toLowerCase();
+        const generatedVipCode = cleanBuyerEmail
+          ? generateVipActivationCode(cleanBuyerEmail, buyerPkgForCode, paymentSettings.vipSecret)
+          : '';
+        const targetPkgObj = packages.find((p) => p.id === buyerPkgForCode);
+        const targetPkgLabel =
+          buyerPkgForCode === 'ALL_VIP'
+            ? 'Semua Paket VIP (All-Access)'
+            : targetPkgObj?.title || buyerPkgForCode;
 
-          <textarea
-            rows={13}
-            value={quickPasteText}
-            onChange={(e) => setQuickPasteText(e.target.value)}
-            placeholder="Tempel (Paste) naskah soal dari Word atau Google Docs di sini..."
-            className="w-full border border-slate-300 focus:border-blue-600 focus:outline-none rounded-2xl p-4 text-xs sm:text-sm font-mono leading-relaxed bg-slate-50"
-          />
+        const readyWaReplyText = generatedVipCode
+          ? [
+              'Halo Kak! Terima kasih, pembayaran *Paket VIP GarudaASN* sudah kami terima dan verifikasi ✅',
+              '',
+              `• *Akun Gmail:* ${cleanBuyerEmail}`,
+              `• *Akses Paket:* ${targetPkgLabel}`,
+              `• *Kode Aktivasi VIP:* *${generatedVipCode}*`,
+              '',
+              'Silakan masukkan kode di atas pada kolom *Kode Aktivasi VIP* di website (pastikan login menggunakan Gmail yang sama). Selamat berlatih & semoga tembus NIP tahun ini!'
+            ].join('\n')
+          : '';
 
-          <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-2xl bg-blue-50/70 border border-blue-200">
-            <div className="text-xs sm:text-sm font-bold text-blue-950">
-              Terdeteksi otomatis: <span className="text-blue-600 text-base font-black">{detectedQuickQuestions.length}</span> soal siap dimasukkan ke paket <em>"{activePkg.title}"</em>
-            </div>
-            <button
-              type="button"
-              onClick={handleImportQuickPaste}
-              disabled={detectedQuickQuestions.length === 0}
-              className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:bg-slate-300 text-white font-extrabold text-xs sm:text-sm flex items-center gap-2 cursor-pointer"
-            >
-              <Plus className="w-4 h-4" /> Masukkan {detectedQuickQuestions.length} Soal ke Paket
-            </button>
-          </div>
-        </div>
-      )}
+        return (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+            {/* KOLOM KIRI: GENERATOR KODE AKTIVASI VIP UNTUK PEMBELI */}
+            <div className="lg:col-span-6 space-y-5">
+              <div className="bg-white rounded-2xl border-2 border-amber-300 p-5 sm:p-6 space-y-4 shadow-2xs">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-extrabold uppercase">
+                      <Key className="w-3 h-3" /> Anti-Sharing • Terikat Gmail
+                    </span>
+                    <h2 className="font-extrabold text-base text-slate-900 mt-1">
+                      Generator Kode Aktivasi VIP Pembeli
+                    </h2>
+                    <p className="text-xs text-slate-500 leading-relaxed">
+                      Saat peserta mengirim bukti transfer lewat WhatsApp, tempel alamat Gmail mereka di sini untuk menerbitkan Kode Aktivasi VIP. Kode ini otomatis berfungsi di HP peserta tersebut dan tidak bisa dibagikan ke akun lain.
+                    </p>
+                  </div>
+                </div>
 
-      {/* ============================================================
-          TAB 3: UPLOAD FILE EXCEL (.CSV) ATAU IMPORT .JSON
-         ============================================================ */}
-      {adminTab === 'bulk' && (
-        <div className="bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 space-y-5">
-          {/* Kotak Upload File Excel CSV / JSON */}
-          <div className="p-5 rounded-2xl bg-slate-50 border-2 border-dashed border-slate-300 flex flex-col sm:flex-row items-center justify-between gap-4">
-            <div className="space-y-1">
-              <div className="font-extrabold text-sm text-slate-900">
-                Upload File Soal dari Excel (.CSV) atau (.JSON)
-              </div>
-              <p className="text-xs text-slate-500">
-                Unduh template Excel CSV terlebih dahulu, isi 110 soal di Microsoft Excel / Google Sheets, lalu upload kembali ke sini.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <button
-                type="button"
-                onClick={handleDownloadCSVTemplate}
-                className="px-3.5 py-2.5 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-slate-800 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-              >
-                <Download className="w-3.5 h-3.5 text-emerald-600" /> Download Template Excel (.CSV)
-              </button>
+                <div className="space-y-3">
+                  <div>
+                    <label className="text-xs font-extrabold text-slate-700 block mb-1">
+                      1. Email Gmail Pembeli (Salin dari Chat WA Peserta)
+                    </label>
+                    <input
+                      type="text"
+                      value={buyerGmailForCode}
+                      onChange={(e) => setBuyerGmailForCode(e.target.value)}
+                      placeholder="contoh: nama.peserta@gmail.com"
+                      className="w-full border border-slate-300 focus:border-blue-600 focus:outline-none rounded-xl px-3.5 py-2.5 text-xs sm:text-sm font-semibold"
+                    />
+                  </div>
 
-              <label className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer">
-                <Upload className="w-3.5 h-3.5" /> Pilih File .CSV / .JSON
-                <input
-                  type="file"
-                  accept=".csv,.json"
-                  className="hidden"
-                  onChange={(e) => {
-                    handleFileImportUpload(e.target.files?.[0]);
-                    e.target.value = '';
-                  }}
-                />
-              </label>
-            </div>
-          </div>
-
-          {/* Editor JSON Manual */}
-          <div className="space-y-3 pt-2 border-t border-slate-100">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h3 className="font-bold text-sm text-slate-900">Atau Tempel Kode Array JSON</h3>
-                <p className="text-xs text-slate-500">Cocok untuk mengimpor soal lengkap termasuk kode gambar vektor TIU Figural SVG</p>
-              </div>
-              <button
-                onClick={() => setBulkJsonInput(JSON.stringify(READY_IMPORT_JSON_TEMPLATE, null, 2))}
-                className="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-semibold"
-              >
-                Muat Contoh JSON
-              </button>
-            </div>
-
-            <textarea
-              rows={9}
-              value={bulkJsonInput}
-              onChange={(e) => setBulkJsonInput(e.target.value)}
-              className="w-full border border-slate-200 rounded-xl p-3 text-xs font-mono bg-slate-950 text-emerald-300"
-            />
-
-            <button
-              onClick={handleBulkImportJson}
-              className="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer"
-            >
-              <FileJson className="w-4 h-4" /> Masukkan JSON ke Paket Ini
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* ============================================================
-          TAB 4: DAFTAR BANK SOAL (CARI, FILTER, EDIT, DUPLIKAT, KOSONGKAN)
-         ============================================================ */}
-      {adminTab === 'list' && (
-        <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
-            {/* Pencarian & Filter Kategori */}
-            <div className="flex flex-wrap items-center gap-2 flex-1">
-              <div className="relative min-w-[210px] flex-1 max-w-xs">
-                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  value={bankSearch}
-                  onChange={(e) => setBankSearch(e.target.value)}
-                  placeholder="Cari kata kunci soal..."
-                  className="w-full border border-slate-200 rounded-xl pl-8 pr-3 py-1.5 text-xs focus:outline-none focus:border-blue-500"
-                />
-              </div>
-
-              <div className="flex flex-wrap gap-1">
-                {[
-                  { id: 'ALL', label: `Semua (${qList.length})` },
-                  { id: 'TWK', label: `TWK (${twkCount})` },
-                  { id: 'TIU', label: `TIU (${tiuCount})` },
-                  { id: 'FIGURAL', label: `Gambar (${figCount})` },
-                  { id: 'TKP', label: `TKP (${tkpCount})` }
-                ].map((f) => (
-                  <button
-                    key={f.id}
-                    onClick={() => setBankCatFilter(f.id)}
-                    className={`px-2.5 py-1.5 rounded-lg text-[11px] font-bold transition ${
-                      bankCatFilter === f.id
-                        ? 'bg-slate-900 text-white'
-                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                    }`}
-                  >
-                    {f.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Tombol Aksi Bank Soal */}
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                onClick={() => {
-                  resetEditorForm(false);
-                  setAdminTab('editor');
-                }}
-                className="px-3.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" /> Input Soal Baru
-              </button>
-
-              {qList.length > 0 && (
-                !confirmClearAll ? (
-                  <button
-                    onClick={() => setConfirmClearAll(true)}
-                    className="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold"
-                  >
-                    Kosongkan Paket
-                  </button>
-                ) : (
-                  <div className="flex items-center gap-1 bg-rose-100 px-2.5 py-1 rounded-xl">
-                    <span className="text-[11px] font-bold text-rose-900">Hapus {qList.length} soal?</span>
-                    <button
-                      onClick={() => {
-                        updateActivePackage(p => ({ ...p, questions: [] }));
-                        setConfirmClearAll(false);
-                        showToast('Seluruh soal pada paket ini telah dikosongkan.');
-                      }}
-                      className="px-2 py-0.5 rounded bg-rose-600 text-white text-[11px] font-bold"
+                  <div>
+                    <label className="text-xs font-extrabold text-slate-700 block mb-1">
+                      2. Pilih Paket VIP yang Dibuka
+                    </label>
+                    <select
+                      value={buyerPkgForCode}
+                      onChange={(e) => setBuyerPkgForCode(e.target.value)}
+                      className="w-full border border-slate-300 focus:border-blue-600 focus:outline-none rounded-xl px-3.5 py-2.5 text-xs sm:text-sm font-bold bg-slate-50"
                     >
-                      Ya
+                      {packages.filter((p) => !p.isFree).map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.title} ({formatRupiah(p.price)})
+                        </option>
+                      ))}
+                      <option value="ALL_VIP">★ Buka SEMUA Paket VIP (All-Access)</option>
+                    </select>
+                  </div>
+                </div>
+
+                {/* Kotak Hasil Kode Aktivasi */}
+                <div className="rounded-2xl bg-slate-900 text-white p-4 space-y-3">
+                  <div className="flex items-center justify-between text-[11px] text-slate-400">
+                    <span>Kode Aktivasi VIP Terbit:</span>
+                    <span>{cleanBuyerEmail || 'Ketik email pembeli di atas'}</span>
+                  </div>
+                  <div className="font-mono font-black text-2xl sm:text-3xl tracking-widest text-amber-400 text-center py-2 bg-white/5 rounded-xl border border-white/10">
+                    {generatedVipCode || 'VIP-____-____'}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      disabled={!generatedVipCode}
+                      onClick={() => copyText(generatedVipCode, 'Kode Aktivasi VIP')}
+                      className="py-2.5 px-3 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-40 text-slate-950 font-extrabold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Copy className="w-3.5 h-3.5" /> Salin Kode Saja
                     </button>
                     <button
-                      onClick={() => setConfirmClearAll(false)}
-                      className="px-2 py-0.5 rounded bg-white text-slate-700 text-[11px] font-bold"
+                      type="button"
+                      disabled={!generatedVipCode}
+                      onClick={() => copyText(readyWaReplyText, 'Pesan Balasan WhatsApp')}
+                      className="py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 text-white font-extrabold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
                     >
-                      Batal
+                      <MessageCircle className="w-3.5 h-3.5" /> Salin Balasan WA Lengkap
                     </button>
                   </div>
-                )
-              )}
-            </div>
-          </div>
+                </div>
+              </div>
 
-          {filteredBankList.length === 0 ? (
-            <div className="text-center py-12 space-y-3">
-              <p className="text-xs sm:text-sm text-slate-400">
-                {qList.length === 0
-                  ? 'Paket ini belum memiliki soal. Mulai masukkan soal buatan Anda sekarang!'
-                  : 'Tidak ditemukan soal yang cocok dengan filter pencarian.'}
-              </p>
-              {qList.length === 0 && (
-                <button
-                  onClick={() => setAdminTab('editor')}
-                  className="px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-bold"
-                >
-                  + Masukkan Soal Pertama
-                </button>
-              )}
-            </div>
-          ) : (
-            <div className="divide-y divide-slate-100 max-h-[500px] overflow-y-auto">
-              {filteredBankList.map(({ q, originalIdx }) => {
-                const bestOpt = (q.options || []).reduce(
-                  (best, curr) => (Number(curr.score || 0) > Number(best?.score || 0) ? curr : best),
-                  q.options?.[0]
-                );
-                return (
-                  <div key={q.id} className="py-3 flex items-center justify-between gap-3 text-xs hover:bg-slate-50/80 px-2 rounded-xl">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="font-extrabold text-slate-400 w-9 shrink-0">#{originalIdx + 1}</span>
-                      <span className={`px-2 py-0.5 rounded font-bold shrink-0 ${
-                        q.category === 'TWK'
-                          ? 'bg-blue-50 text-blue-700'
-                          : q.category === 'TIU'
-                          ? 'bg-indigo-50 text-indigo-700'
-                          : 'bg-emerald-50 text-emerald-700'
-                      }`}>
-                        {q.category}
+              {/* Kode Voucher Aktivasi Massal / Kustom + Riwayat Aktivasi */}
+              <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-4">
+                <div>
+                  <h3 className="font-bold text-sm text-slate-900">
+                    Voucher Aktivasi VIP Kustom / Kelas (Opsional)
+                  </h3>
+                  <p className="text-[11px] text-slate-500">
+                    Gunakan jika Anda ingin membuat kode aktivasi umum (misal untuk peserta bimbel) apabila sudah tersambung ke Server Hostinger.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  <input
+                    type="text"
+                    value={customVoucherCode}
+                    onChange={(e) => setCustomVoucherCode(e.target.value)}
+                    placeholder="KODEVIPKELAS"
+                    className="flex-1 min-w-[130px] border border-slate-200 rounded-xl px-3 py-2 text-xs font-mono font-bold uppercase"
+                  />
+                  <select
+                    value={customVoucherPkg}
+                    onChange={(e) => setCustomVoucherPkg(e.target.value)}
+                    className="border border-slate-200 rounded-xl px-3 py-2 text-xs font-semibold bg-slate-50"
+                  >
+                    <option value="ALL_VIP">Semua VIP</option>
+                    {packages.filter((p) => !p.isFree).map((p) => (
+                      <option key={p.id} value={p.id}>{p.title}</option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const clean = customVoucherCode.trim().toUpperCase();
+                      if (!clean) return;
+                      setVipVouchers((prev) => [
+                        ...prev.filter((v) => v.code !== clean),
+                        { code: clean, packageId: customVoucherPkg }
+                      ]);
+                      setCustomVoucherCode('');
+                      showToast(`Voucher aktivasi ${clean} ditambahkan!`);
+                    }}
+                    className="px-3.5 py-2 rounded-xl bg-slate-900 text-white text-xs font-bold cursor-pointer"
+                  >
+                    + Tambah
+                  </button>
+                </div>
+
+                {vipVouchers.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {vipVouchers.map((v) => (
+                      <span
+                        key={v.code}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-xs font-mono font-bold"
+                      >
+                        {v.code}
+                        <button
+                          type="button"
+                          onClick={() => setVipVouchers((prev) => prev.filter((x) => x.code !== v.code))}
+                          className="text-rose-500 hover:text-rose-700 font-sans"
+                        >
+                          ×
+                        </button>
                       </span>
-                      {isQuestionFigural(q) && (
-                        <span className="px-2 py-0.5 rounded bg-amber-50 text-amber-800 font-bold shrink-0">Gambar</span>
-                      )}
-                      <span className="px-2 py-0.5 rounded bg-slate-100 text-slate-600 font-bold shrink-0">
-                        Kunci: {bestOpt?.key}
-                      </span>
-                      <span className="truncate text-slate-800 font-medium">{q.text}</span>
+                    ))}
+                  </div>
+                )}
+
+                {transactions.length > 0 && (
+                  <div className="pt-3 border-t border-slate-100 space-y-2">
+                    <div className="text-xs font-bold text-slate-700">
+                      Riwayat Aktivasi di Perangkat Ini ({transactions.length})
                     </div>
-
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <button
-                        onClick={() => handleLoadQuestionToEdit(q)}
-                        className="px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 hover:bg-blue-100 font-bold cursor-pointer"
-                      >
-                        Edit
-                      </button>
-                      <button
-                        onClick={() => {
-                          const cloned = { ...q, id: `${activePkg.id}_dup_${Date.now()}` };
-                          updateActivePackage(p => {
-                            const next = [...(p.questions || [])];
-                            next.splice(originalIdx + 1, 0, cloned);
-                            return { ...p, questions: next };
-                          });
-                          showToast(`Soal #${originalIdx + 1} diduplikat.`);
-                        }}
-                        className="px-2 py-1 rounded-lg bg-slate-100 text-slate-600 hover:bg-slate-200 font-semibold cursor-pointer"
-                        title="Duplikat Soal"
-                      >
-                        Copy
-                      </button>
-                      <button
-                        onClick={() => {
-                          updateActivePackage(p => ({
-                            ...p,
-                            questions: (p.questions || []).filter(item => item.id !== q.id)
-                          }));
-                          showToast(`Soal #${originalIdx + 1} dihapus.`);
-                        }}
-                        className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 cursor-pointer"
-                        title="Hapus Soal"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                    <div className="max-h-36 overflow-y-auto divide-y divide-slate-100 text-xs">
+                      {transactions.slice(0, 10).map((tx) => (
+                        <div key={tx.id} className="py-2 flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="font-bold text-slate-800 truncate">{tx.buyerName}</div>
+                            <div className="text-[11px] text-slate-500 truncate">{tx.packageTitle}</div>
+                          </div>
+                          <span className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 font-bold text-[11px] shrink-0">
+                            {formatRupiah(tx.amountPaid)}
+                          </span>
+                        </div>
+                      ))}
                     </div>
                   </div>
-                );
-              })}
+                )}
+              </div>
             </div>
-          )}
-        </div>
-      )}
+
+            {/* KOLOM KANAN: PENGATURAN GAMBAR QRIS PRIBADI, REKENING & NOMOR WHATSAPP */}
+            <div className="lg:col-span-6 bg-white rounded-2xl border border-slate-200 p-5 sm:p-6 space-y-4">
+              <div className="flex items-center gap-2 border-b border-slate-100 pb-3">
+                <CreditCard className="w-4 h-4 text-blue-600" />
+                <div>
+                  <h2 className="font-extrabold text-base text-slate-900">
+                    Pengaturan QRIS Pribadi, Rekening & WhatsApp
+                  </h2>
+                  <p className="text-xs text-slate-500">
+                    Ubah tujuan pembayaran dan nomor WhatsApp penerima konfirmasi peserta.
+                  </p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-bold text-slate-700 block mb-1">
+                    Nomor WhatsApp Admin
+                  </label>
+                  <input
+                    type="text"
+                    value={paymentSettings.whatsappNumber}
+                    onChange={(e) =>
+                      setPaymentSettings((prev) => ({ ...prev, whatsappNumber: e.target.value }))
+                    }
+                    placeholder="6281234567890"
+                    className="w-full border border-slate-300 rounded-xl px-3 py-2 text-xs font-semibold"
+                  />
+                </div>
+
+                <div>
+                  <label className="text-xs font-bold text-slate-700 block mb-1">
+                    Nama Merchant / Toko QRIS
+                  </label>
+                  <input
+                    type="text"
+                    value={paymentSettings.qrisMerchantName}
+                    onChange={(e) =>
+                      setPaymentSettings((prev) => ({ ...prev, qrisMerchantName: e.target.value }))
+                    }
+                    placeholder="GARUDA ASN EDUKASI"
+                    className="w-full border border-slate-300 rounded-xl px-3 py-2 text-xs font-semibold"
+                  />
+                </div>
+              </div>
+
+              {/* Upload / Link Gambar QRIS Pribadi */}
+              <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5">
+                <label className="text-xs font-bold text-slate-800 block">
+                  Gambar Barcode QRIS Pribadi (PNG / JPG / URL)
+                </label>
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="px-3 py-2 rounded-xl bg-white border border-slate-300 hover:bg-slate-100 text-xs font-bold cursor-pointer flex items-center gap-1.5">
+                    <Upload className="w-3.5 h-3.5 text-blue-600" /> Upload Gambar QRIS
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) =>
+                        handleImageUpload(e.target.files?.[0], (b64) =>
+                          setPaymentSettings((prev) => ({ ...prev, qrisImageUrl: b64 }))
+                        )
+                      }
+                    />
+                  </label>
+                  <input
+                    type="text"
+                    value={paymentSettings.qrisImageUrl?.startsWith('data:') ? '' : (paymentSettings.qrisImageUrl || '')}
+                    onChange={(e) =>
+                      setPaymentSettings((prev) => ({ ...prev, qrisImageUrl: e.target.value }))
+                    }
+                    placeholder="Atau tempel URL gambar QRIS (https://...)"
+                    className="flex-1 min-w-[170px] bg-white border border-slate-300 rounded-xl px-3 py-2 text-xs"
+                  />
+                  {paymentSettings.qrisImageUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setPaymentSettings((prev) => ({ ...prev, qrisImageUrl: '' }))}
+                      className="px-2.5 py-2 rounded-xl bg-rose-50 text-rose-600 text-xs font-bold"
+                    >
+                      Hapus
+                    </button>
+                  )}
+                </div>
+
+                {paymentSettings.qrisImageUrl && (
+                  <div className="pt-1 flex justify-center">
+                    <img
+                      src={paymentSettings.qrisImageUrl}
+                      alt="Preview QRIS"
+                      className="max-h-36 rounded-xl border border-slate-200 bg-white p-2 object-contain"
+                    />
+                  </div>
+                )}
+              </div>
+
+              {/* Info Rekening Bank / E-Wallet Alternatif */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div>
+                  <label className="text-xs font-bold text-slate-700 block mb-1">Nama Bank / E-Wallet</label>
+                  <input
+                    type="text"
+                    value={paymentSettings.bankName}
+                    onChange={(e) =>
+                      setPaymentSettings((prev) => ({ ...prev, bankName: e.target.value }))
+                    }
+                    placeholder="BCA / Mandiri / DANA"
+                    className="w-full border border-slate-300 rounded-xl px-3 py-2 text-xs font-semibold"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-700 block mb-1">Nomor Rekening</label>
+                  <input
+                    type="text"
+                    value={paymentSettings.bankNumber}
+                    onChange={(e) =>
+                      setPaymentSettings((prev) => ({ ...prev, bankNumber: e.target.value }))
+                    }
+                    placeholder="1234567890"
+                    className="w-full border border-slate-300 rounded-xl px-3 py-2 text-xs font-mono font-bold"
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-slate-700 block mb-1">Atas Nama</label>
+                  <input
+                    type="text"
+                    value={paymentSettings.bankHolder}
+                    onChange={(e) =>
+                      setPaymentSettings((prev) => ({ ...prev, bankHolder: e.target.value }))
+                    }
+                    placeholder="Nama Pemilik"
+                    className="w-full border border-slate-300 rounded-xl px-3 py-2 text-xs font-semibold"
+                  />
+                </div>
+              </div>
+
+              {/* Kunci Rahasia Generator VIP & Salin Env Vercel */}
+              <div className="pt-2 border-t border-slate-100 space-y-2.5">
+                <div>
+                  <label className="text-xs font-bold text-slate-700 block mb-1">
+                    Kunci Rahasia Generator Kode VIP (VIP Secret Key)
+                  </label>
+                  <input
+                    type="text"
+                    value={paymentSettings.vipSecret}
+                    onChange={(e) =>
+                      setPaymentSettings((prev) => ({ ...prev, vipSecret: e.target.value }))
+                    }
+                    placeholder="GARUDA2026VIP"
+                    className="w-full border border-slate-300 rounded-xl px-3 py-2 text-xs font-mono font-bold"
+                  />
+                </div>
+
+                <div className="p-3 rounded-xl bg-blue-50/80 border border-blue-200 space-y-2 text-[11px] text-blue-950">
+                  <div className="font-bold">
+                    Tips Tayang Online (Agar Tampil di HP Seluruh Peserta):
+                  </div>
+                  <p className="leading-relaxed text-slate-600">
+                    Klik <strong>Publikasikan ke Server</strong> jika sudah memakai database Hostinger, atau klik tombol di bawah untuk menyalin konfigurasi ke menu <em>Vercel → Environment Variables</em>.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const envBlock = [
+                        `VITE_ADMIN_WA=${normalizeWhatsappNumber(paymentSettings.whatsappNumber)}`,
+                        `VITE_QRIS_MERCHANT=${paymentSettings.qrisMerchantName}`,
+                        `VITE_QRIS_IMAGE_URL=${paymentSettings.qrisImageUrl?.startsWith('data:') ? '' : (paymentSettings.qrisImageUrl || '')}`,
+                        `VITE_BANK_NAME=${paymentSettings.bankName}`,
+                        `VITE_BANK_NUMBER=${paymentSettings.bankNumber}`,
+                        `VITE_BANK_HOLDER=${paymentSettings.bankHolder}`,
+                        `VITE_VIP_SECRET=${paymentSettings.vipSecret}`
+                      ].join('\n');
+                      copyText(envBlock, 'Format Vercel Environment Variables');
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Copy className="w-3.5 h-3.5" /> Salin Format Environment Variables Vercel
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* ============================================================
-          TAB 5: PENGATURAN PAKET, DATABASE HOSTINGER, GMAIL & PIN
+          TAB 6: PENGATURAN PAKET, DATABASE HOSTINGER, GMAIL & PIN
          ============================================================ */}
       {adminTab === 'settings' && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
